@@ -16,6 +16,8 @@ import com.lucio.guzzobot.ui.chat.ChatViewModel
 import com.lucio.guzzobot.ui.theme.GuzzoBotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +37,17 @@ class FreeScreenTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    /**
+     * Le impostazioni restano su disco fra un test e l'altro: senza ripulirle,
+     * quello che una scimmia ha toccato a caso (un provider tolto, per dire)
+     * arriva fin qui e il test fallisce per colpa d'altri.
+     */
+    @Before
+    fun clean() {
+        val app = ApplicationProvider.getApplicationContext<GuzzoBotApp>()
+        runBlocking { app.container.settingsStore.clearAll() }
+    }
 
     @Test
     fun `la scheda di Z_ai dice quali modelli sono gratis`() {

@@ -386,6 +386,11 @@ data class AppSettings(
     val removedSkills: Set<String> = emptySet(),
     /** I connettori MCP configurati. */
     val mcpServers: List<com.lucio.guzzobot.data.mcp.McpServer> = emptyList(),
+    /**
+     * Il modello può cercare sul web e leggere pagine. Acceso di default:
+     * senza, risponde con quello che sapeva il giorno dell'addestramento.
+     */
+    val webAccess: Boolean = true,
 ) {
     val activeProvider: Provider?
         get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()

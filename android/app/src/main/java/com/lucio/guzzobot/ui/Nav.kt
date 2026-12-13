@@ -14,6 +14,7 @@ import com.lucio.guzzobot.data.model.AttachmentKind
 import com.lucio.guzzobot.ui.chat.ChatViewModel
 import com.lucio.guzzobot.ui.settings.ProviderScreen
 import com.lucio.guzzobot.ui.settings.SettingsScreen
+import com.lucio.guzzobot.ui.settings.WebScreen
 import com.lucio.guzzobot.ui.settings.AgentScreen
 import com.lucio.guzzobot.ui.settings.ArtifactsScreen
 import com.lucio.guzzobot.ui.settings.CodeScreen
@@ -41,6 +42,7 @@ object Routes {
     const val CATALOG = "catalog"
     const val SKILLS = "skills"
     const val VOICE = "voice"
+    const val WEB = "web"
 }
 
 @Composable
@@ -102,7 +104,11 @@ fun GuzzoBotNavHost(
                 onOpenFree = { navController.navigate(Routes.FREE) },
                 onOpenSkills = { navController.navigate(Routes.SKILLS) },
                 onOpenCatalog = { navController.navigate(Routes.CATALOG) },
+                onOpenWeb = { navController.navigate(Routes.WEB) },
             )
+        }
+        composable(Routes.WEB) {
+            WebScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
         }
         composable(Routes.SKILLS) {
             SkillsScreen(

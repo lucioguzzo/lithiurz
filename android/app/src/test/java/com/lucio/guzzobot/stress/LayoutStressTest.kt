@@ -41,7 +41,7 @@ class LayoutStressTest {
     private val routes = listOf(
         Routes.CHAT, Routes.SETTINGS, Routes.WORKSPACE, Routes.TASKS, Routes.AGENT, Routes.CODE,
         Routes.ARTIFACTS, Routes.CONNECTORS, Routes.PRIVACY, Routes.FREE, Routes.CATALOG,
-        Routes.SKILLS, Routes.VOICE,
+        Routes.SKILLS, Routes.VOICE, Routes.WEB,
     ) + Providers.defaults.map { "${Routes.PROVIDER}/${it.id}" }
 
     private fun survey(): Map<String, List<String>> {

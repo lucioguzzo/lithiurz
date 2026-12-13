@@ -29,8 +29,8 @@ android {
         applicationId = "com.lucio.guzzobot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "6.6"
+        versionCode = 38
+        versionName = "6.7"
     }
 
     signingConfigs {
@@ -112,6 +112,7 @@ dependencies {
     implementation(libs.androidx.work)
     implementation(libs.pdfbox.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.jsoup)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

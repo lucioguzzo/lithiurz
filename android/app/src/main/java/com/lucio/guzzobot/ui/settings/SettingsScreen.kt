@@ -69,6 +69,7 @@ fun SettingsScreen(
     onOpenFree: () -> Unit,
     onOpenSkills: () -> Unit,
     onOpenCatalog: () -> Unit,
+    onOpenWeb: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var confirmWipe by remember { mutableStateOf(false) }
@@ -303,6 +304,11 @@ fun SettingsScreen(
                 )
             }
 
+            LinkRow(
+                title = stringResource(R.string.web_title),
+                detail = stringResource(R.string.web_hint),
+                onClick = onOpenWeb,
+            )
             LinkRow(
                 title = stringResource(R.string.skills),
                 detail = stringResource(R.string.skills_hint),

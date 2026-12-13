@@ -8,6 +8,8 @@ import com.lucio.guzzobot.data.skills.Skill
 import com.lucio.guzzobot.data.skills.SkillCatalog
 import com.lucio.guzzobot.data.skills.SkillTools
 import com.lucio.guzzobot.data.remote.ToolCall
+import com.lucio.guzzobot.data.web.WebRunner
+import com.lucio.guzzobot.data.web.WebTools
 import com.lucio.guzzobot.data.workspace.GitHubActions
 import com.lucio.guzzobot.data.workspace.GitHubWorkspace
 import com.lucio.guzzobot.data.workspace.Workspace
@@ -36,6 +38,8 @@ class ToolHub(
     /** Le competenze che il modello può caricarsi da sé. */
     private val skills: List<Skill> = emptyList(),
     private val skillLoader: SkillTools.Loader? = null,
+    /** Il web: cercare e leggere pagine. Null se l'utente l'ha spento. */
+    val web: WebRunner? = null,
 ) {
 
     val workspace: Workspace? get() = bundle?.workspace
@@ -46,7 +50,7 @@ class ToolHub(
 
     val hasTools: Boolean
         get() = workspace != null || connectors.isNotEmpty() || images != null ||
-            skillTool != null
+            skillTool != null || web != null
 
     private val skillTool: JsonObject?
         get() = if (skillLoader == null) null else SkillTools.definition(skills)
@@ -62,10 +66,12 @@ class ToolHub(
             mcpTools.forEach { add(it) }
             if (images != null) add(ImageTools.definition())
             skillTool?.let { add(it) }
+            if (web != null) WebTools.definitions().forEach { add(it) }
         }
     }
 
     fun describe(call: ToolCall): String {
+        if (call.name in WebTools.names) return WebTools.describe(call, json)
         if (call.name == ImageTools.CREATE) return ImageTools.describe(prompt(call))
         if (call.name == SkillTools.LOAD) return SkillTools.describe(argument(call, "name"), skills)
         McpNaming.resolve(call.name, connectors)?.let { (server, tool) ->
@@ -75,6 +81,7 @@ class ToolHub(
     }
 
     fun preview(call: ToolCall): String {
+        if (call.name in WebTools.names) return call.arguments.take(600)
         if (call.name == ImageTools.CREATE) return prompt(call)
         if (call.name == SkillTools.LOAD) return argument(call, "name")
         McpNaming.resolve(call.name, connectors)?.let { return call.arguments.take(600) }
@@ -89,11 +96,17 @@ class ToolHub(
         // Caricare un modo di lavorare non cambia niente di nessuno.
         if (call.name == SkillTools.LOAD) return false
         if (call.name == ImageTools.CREATE) return false
+        // Cercare e leggere non cambia niente: come un browser che apre una pagina.
+        if (call.name in WebTools.names) return false
         McpNaming.resolve(call.name, connectors)?.let { (_, tool) -> return !tool.readOnly }
         return WorkspaceTools.modifies(call.name)
     }
 
     suspend fun execute(call: ToolCall, run: AgentRun?): String {
+        if (call.name in WebTools.names) {
+            val runner = web ?: throw WorkspaceException("L'accesso al web è spento nelle impostazioni")
+            return runner.execute(call)
+        }
         if (call.name == SkillTools.LOAD) {
             val loader = skillLoader ?: throw WorkspaceException("Nessuna competenza disponibile")
             val wanted = argument(call, "name")

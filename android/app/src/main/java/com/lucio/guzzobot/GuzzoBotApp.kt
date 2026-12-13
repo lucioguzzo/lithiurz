@@ -50,6 +50,7 @@ class AppContainer(
     val modelRefresher = ModelRefresher(chatApi, settingsStore, secretStore)
     val mcpClient = McpClient(json)
     val mcpOAuth = McpOAuth(json)
+    val webAccess = com.lucio.guzzobot.data.web.WebAccess(json)
 }
 
 open class GuzzoBotApp : Application() {

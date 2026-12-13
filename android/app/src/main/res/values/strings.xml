@@ -323,4 +323,23 @@
     <string name="crash_subject">Rapporto crash GUZZOBOT</string>
     <string name="free_models_list">Gratis: %1$s</string>
     <string name="free_models_marker">Gratis: i modelli con «%1$s» nel nome</string>
+    <!-- Accesso al web -->
+    <string name="web_title">Accesso al web</string>
+    <string name="web_hint">Cerca e legge pagine in tempo reale: notizie, prezzi, orari, documentazione</string>
+    <string name="web_access">Cerca e leggi sul web</string>
+    <string name="web_access_detail">Il modello cerca da sé quando la domanda riguarda fatti recenti, e apre le pagine per verificarle. Spento, risponde solo con quello che sapeva il giorno del suo addestramento.</string>
+    <string name="web_engine_full">Ricerca nel web intero con %1$s.</string>
+    <string name="web_engine_wikipedia">Ora il modello apre qualsiasi pagina, ma cerca solo su Wikipedia. Per cercare nel web intero aggiungi una chiave qui sotto: Tavily è gratuita e non chiede la carta.</string>
+    <string name="web_tavily_title">Tavily · consigliato, gratuito</string>
+    <string name="web_tavily_detail">1.000 ricerche al mese gratis, senza carta di credito, e ripartono il primo di ogni mese. Un motore fatto per i modelli: restituisce estratti già puliti.</string>
+    <string name="web_tavily_steps">1. Tocca «Crea la chiave gratis» e registrati (anche con Google).\n2. Nella dashboard copia la chiave che inizia con tvly-.\n3. Incollala qui sotto: si salva da sola.</string>
+    <string name="web_tavily_get">Crea la chiave gratis</string>
+    <string name="web_tavily_key">Chiave Tavily (tvly-…)</string>
+    <string name="web_brave_title">Brave Search · alternativa</string>
+    <string name="web_brave_detail">Un indice indipendente da Google e Bing. Regala 5 $ di credito al mese (circa 1.000 ricerche), ma per attivarlo chiede una carta di credito. Si usa solo se non c\'è una chiave Tavily.</string>
+    <string name="web_brave_get">Apri la dashboard di Brave</string>
+    <string name="web_brave_key">Chiave Brave Search</string>
+    <string name="web_test">Prova una ricerca</string>
+    <string name="web_testing">Cerco…</string>
+    <string name="web_privacy">Le pagine si aprono dal telefono, senza passare da altri servizi. Le parole cercate vanno al motore scelto (Tavily, Brave o Wikipedia). Gli indirizzi della rete di casa non si aprono mai.</string>
 </resources>

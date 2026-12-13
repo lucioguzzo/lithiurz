@@ -12,6 +12,11 @@ import com.lucio.guzzobot.data.agent.AgentEngine
 import com.lucio.guzzobot.data.agent.AgentLimits
 import com.lucio.guzzobot.data.agent.AgentRun
 import com.lucio.guzzobot.data.agent.ToolHub
+import com.lucio.guzzobot.data.model.Today
+import com.lucio.guzzobot.data.web.WebAccess
+import com.lucio.guzzobot.data.web.WebRunner
+import com.lucio.guzzobot.data.web.WebTools
+import java.util.Locale
 import com.lucio.guzzobot.data.mcp.McpOAuth
 import com.lucio.guzzobot.data.mcp.McpUnauthorized
 import com.lucio.guzzobot.data.mcp.OAuthConfig
@@ -179,6 +184,7 @@ class ChatViewModel(
     private val artifactDao: ArtifactDao,
     private val mcpClient: McpClient,
     private val mcpOAuth: McpOAuth,
+    private val web: WebAccess = WebAccess(json),
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> =
@@ -869,6 +875,7 @@ class ChatViewModel(
                         model = model,
                         toolCalls = encodeToolCalls(requested),
                     )
+                    val tools = hub(current)
                     requested.forEach { call ->
                         val outcome = executeTool(call, current)
                         repository.addMessage(
@@ -877,14 +884,14 @@ class ChatViewModel(
                             content = outcome.first,
                             isError = outcome.second,
                             toolCallId = call.id,
-                            toolName = WorkspaceTools.describe(call),
+                            toolName = tools.describe(call),
                         )
                         if (!outcome.second) {
                             ArtifactReader.from(
                                 toolName = call.name,
                                 arguments = call.arguments,
                                 result = outcome.first,
-                                repoUrl = hub(current).github?.blobBaseUrl,
+                                repoUrl = tools.github?.blobBaseUrl,
                             ).forEach { draft -> saveArtifact(conversationId, draft) }
                         }
                     }
@@ -949,6 +956,7 @@ class ChatViewModel(
         json = json,
         images = imageMaker(current),
         skills = current.skills,
+        web = webRunner(current),
         skillLoader = SkillTools.Loader { id ->
             val skill = SkillCatalog.find(current.skills, id) ?: return@Loader null
             // Resta applicata alla conversazione, così vale anche dopo: il
@@ -958,6 +966,32 @@ class ChatViewModel(
                 skill.instructions
         },
     )
+
+    /** Il web, se l'utente non l'ha spento: con la chiave di ricerca che ha messo. */
+    private fun webRunner(current: AppSettings): WebRunner? =
+        if (!current.webAccess) null else web.runner(
+            tavilyKey = secretStore.apiKey(WebAccess.TAVILY_SECRET),
+            braveKey = secretStore.apiKey(WebAccess.BRAVE_SECRET),
+            language = current.voiceLanguage.substringBefore('-').ifBlank { Locale.getDefault().language },
+        )
+
+    fun setWebAccess(value: Boolean) = viewModelScope.launch { settingsStore.setWebAccess(value) }
+
+    fun webKey(secret: String): String = secretStore.apiKey(secret)
+
+    fun setWebKey(secret: String, value: String) = secretStore.setApiKey(secret, value.trim())
+
+    /** Prova il motore con una ricerca vera: dice subito se la chiave funziona. */
+    suspend fun testWebSearch(): String {
+        val runner = web.runner(
+            tavilyKey = secretStore.apiKey(WebAccess.TAVILY_SECRET),
+            braveKey = secretStore.apiKey(WebAccess.BRAVE_SECRET),
+            language = settings.value.voiceLanguage.substringBefore('-').ifBlank { Locale.getDefault().language },
+        )
+        return runner.execute(
+            ToolCall(id = "test", name = WebTools.SEARCH, arguments = "{\"query\":\"notizie di oggi\",\"news\":true}"),
+        )
+    }
 
     /** Lo strumento con cui il modello crea un'immagine da sé. */
     private fun imageMaker(current: AppSettings): ImageTools.Maker? = ImageMaker.create(
@@ -1308,6 +1342,8 @@ class ChatViewModel(
                 ),
             )
             append("\n\n")
+            append(Today.line())
+            append("\n\n")
             append(SkillComposer.compose(current.systemPrompt, skill))
             // L'elenco delle competenze non va più nel prompt: quando gli
             // strumenti sono attivi il modello se le carica da sé, e ripeterlo
@@ -1318,6 +1354,10 @@ class ChatViewModel(
                     if (isNotEmpty()) append("\n\n")
                     append(catalogue)
                 }
+            }
+            webRunner(current)?.let { runner ->
+                append("\n\n")
+                append(WebTools.systemPrompt(runner.engineLabel, runner.fullWeb))
             }
             workspace(current)?.let { workspace ->
                 if (isNotEmpty()) append("\n\n")
@@ -2388,6 +2428,7 @@ class ChatViewModel(
                     artifactDao = container.artifactDao,
                     mcpClient = container.mcpClient,
                     mcpOAuth = container.mcpOAuth,
+                    web = container.webAccess,
                 )
             }
         }

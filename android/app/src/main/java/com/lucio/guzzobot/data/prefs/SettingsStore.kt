@@ -58,6 +58,7 @@ class SettingsStore(context: Context, private val json: Json) {
         val onboardingDone = booleanPreferencesKey("onboarding_done")
         val imageFallback = booleanPreferencesKey("image_fallback")
         val autoSpeak = booleanPreferencesKey("auto_speak")
+        val webAccess = booleanPreferencesKey("web_access")
         val bargeIn = booleanPreferencesKey("barge_in")
         val voiceLanguage = stringPreferencesKey("voice_language")
         val deviceVoice = stringPreferencesKey("device_voice")
@@ -126,6 +127,7 @@ class SettingsStore(context: Context, private val json: Json) {
             modelsRefreshedAt = prefs[Keys.modelsRefreshedAt] ?: 0L,
             imageFallback = prefs[Keys.imageFallback] ?: false,
             autoSpeak = prefs[Keys.autoSpeak] ?: false,
+            webAccess = prefs[Keys.webAccess] ?: true,
             bargeIn = prefs[Keys.bargeIn] ?: true,
             voiceLanguage = prefs[Keys.voiceLanguage].orEmpty(),
             deviceVoice = prefs[Keys.deviceVoice].orEmpty(),
@@ -234,6 +236,8 @@ class SettingsStore(context: Context, private val json: Json) {
     suspend fun setImageFallback(value: Boolean) = store.edit { it[Keys.imageFallback] = value }
 
     suspend fun setAutoSpeak(value: Boolean) = store.edit { it[Keys.autoSpeak] = value }
+
+    suspend fun setWebAccess(value: Boolean) = store.edit { it[Keys.webAccess] = value }
 
     suspend fun setBargeIn(value: Boolean) = store.edit { it[Keys.bargeIn] = value }
 

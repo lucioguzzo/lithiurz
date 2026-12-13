@@ -227,6 +227,53 @@ ore ogni ventiquattro**, poi il sistema chiama `onTimeout()` e va fermato.
 Un agente che lavora col telefono spento non è possibile da un'app Android:
 servirebbe un server.
 
+## Accesso al web in tempo reale
+
+Un modello sa solo quello che ha letto fino al giorno del suo addestramento: di
+quello che è successo dopo non sa nulla, e se non glielo si dice lo inventa.
+Per questo GUZZOBOT gli dà due strumenti, che usa da sé quando la domanda
+riguarda fatti recenti — notizie, prezzi, orari, meteo, risultati, versioni:
+
+- **`web_search`** cerca e restituisce titoli, indirizzi ed estratti;
+- **`web_fetch`** apre una pagina e ne restituisce il testo e i link. Le pagine
+  lunghe arrivano a pezzi da 12.000 caratteri, e il modello chiede il seguito.
+
+Nel prompt c'è anche **la data e l'ora di oggi**: senza, un modello crede di
+vivere nel giorno in cui l'hanno addestrato, e cerca «le ultime notizie» di un
+anno fa. Nella chat si vede cosa sta facendo («Cerco sul web: …», «Leggo …») e
+cercare non chiede conferme: è come aprire una pagina nel browser. Vale nella
+chat, nella modalità agente, nei compiti pianificati e in JARVIS.
+
+### Con quale motore
+
+In **Impostazioni › Accesso al web**:
+
+| Motore | Costo | Cosa serve |
+|---|---|---|
+| **Tavily** (consigliato) | **1.000 ricerche al mese gratis**, senza carta di credito; ripartono il primo del mese | una chiave da [app.tavily.com](https://app.tavily.com) |
+| **Brave Search** | 5 $ di credito al mese (circa 1.000 ricerche), ma l'attivazione chiede una carta | una chiave dalla [dashboard di Brave](https://api-dashboard.search.brave.com) |
+| **Wikipedia** | gratis, senza chiave | niente: è il ripiego |
+
+Senza chiavi il modello apre comunque **qualsiasi pagina**, ma cerca solo su
+Wikipedia, che copre i fatti e non le notizie di oggi, e limita le ricerche
+anonime. Con la chiave di Tavily la ricerca copre il web intero. Se il motore
+scelto non risponde (chiave sbagliata, ricerche del mese finite), si ripiega su
+Wikipedia e il modello sa perché. Il pulsante **«Prova una ricerca»** dice
+subito se la chiave funziona.
+
+Le cifre vengono dalle pagine ufficiali:
+[crediti di Tavily](https://docs.tavily.com/documentation/api-credits),
+[prezzi di Brave](https://api-dashboard.search.brave.com/documentation/pricing).
+Il grounding con Google Search di Gemini, invece, non rientra nel piano gratuito.
+
+### Privacy
+
+Le pagine si aprono **dal telefono**, senza passare da altri servizi. Le parole
+cercate vanno al motore scelto. GUZZOBOT non apre mai gli indirizzi della rete
+di casa (router, stampanti, `localhost`), nemmeno dopo un reindirizzamento: il
+controllo avviene sull'indirizzo a cui ci si collega davvero. Si apre solo
+`http` e `https`, e non i file del telefono.
+
 ## Parlare, invece di scrivere
 
 GUZZOBOT usa il **motore di sintesi di Android** e il suo riconoscimento
@@ -831,5 +878,7 @@ sono fuori portata per un'app Android, e di un server remoto si usano gli
 strumenti, non le sue risorse o i suoi prompt. L'accesso OAuth richiede che il
 servizio permetta la registrazione automatica dei client. Una competenza è
 istruzioni, non codice eseguibile.
+Il web si legge come testo: le pagine che si costruiscono solo con JavaScript
+arrivano vuote, e PDF e immagini trovati in rete non si aprono da `web_fetch`.
 Nessuna sincronizzazione tra dispositivi, per scelta: se disinstalli l'app, le
 conversazioni se ne vanno con lei.

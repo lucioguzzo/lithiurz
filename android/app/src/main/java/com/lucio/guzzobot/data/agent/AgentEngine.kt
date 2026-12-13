@@ -4,6 +4,8 @@ import com.lucio.guzzobot.data.local.ArtifactDao
 import com.lucio.guzzobot.data.local.ArtifactEntity
 import com.lucio.guzzobot.data.local.MessageEntity
 import com.lucio.guzzobot.data.model.Identity
+import com.lucio.guzzobot.data.model.Today
+import com.lucio.guzzobot.data.web.WebTools
 import com.lucio.guzzobot.data.model.AppSettings
 import com.lucio.guzzobot.data.model.Provider
 import com.lucio.guzzobot.data.model.Roles
@@ -65,6 +67,7 @@ class AgentEngine(
                     workspaceLabel = hub.workspace?.label ?: "connettori",
                     github = hub.github != null,
                     run = run,
+                    web = hub.web,
                 )
                 val content = StringBuilder()
                 val reasoning = StringBuilder()
@@ -233,6 +236,7 @@ class AgentEngine(
         workspaceLabel: String,
         github: Boolean,
         run: AgentRun,
+        web: com.lucio.guzzobot.data.web.WebRunner?,
     ): List<ApiMessage> {
         val stored = repository.history(conversationId)
             .filter { it.content.isNotBlank() || it.toolCalls != null }
@@ -269,7 +273,8 @@ class AgentEngine(
             base = Identity.preamble(
                 settings.activeModel,
                 settings.activeProvider?.name.orEmpty(),
-            ) + "\n\n" + settings.systemPrompt,
+            ) + "\n\n" + Today.line() + "\n\n" + settings.systemPrompt +
+                web?.let { "\n\n" + WebTools.systemPrompt(it.engineLabel, it.fullWeb) }.orEmpty(),
         )
         return listOf(ApiMessage(Roles.SYSTEM, Content.text(system))) +
             mapped.dropWhile { it.role == Roles.TOOL }
