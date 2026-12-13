@@ -970,8 +970,7 @@ class ChatViewModel(
     /** Il web, se l'utente non l'ha spento: con la chiave di ricerca che ha messo. */
     private fun webRunner(current: AppSettings): WebRunner? =
         if (!current.webAccess) null else web.runner(
-            tavilyKey = secretStore.apiKey(WebAccess.TAVILY_SECRET),
-            braveKey = secretStore.apiKey(WebAccess.BRAVE_SECRET),
+            key = secretStore::apiKey,
             language = current.voiceLanguage.substringBefore('-').ifBlank { Locale.getDefault().language },
         )
 
@@ -984,8 +983,7 @@ class ChatViewModel(
     /** Prova il motore con una ricerca vera: dice subito se la chiave funziona. */
     suspend fun testWebSearch(): String {
         val runner = web.runner(
-            tavilyKey = secretStore.apiKey(WebAccess.TAVILY_SECRET),
-            braveKey = secretStore.apiKey(WebAccess.BRAVE_SECRET),
+            key = secretStore::apiKey,
             language = settings.value.voiceLanguage.substringBefore('-').ifBlank { Locale.getDefault().language },
         )
         return runner.execute(

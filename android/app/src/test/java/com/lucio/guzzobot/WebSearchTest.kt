@@ -2,6 +2,10 @@ package com.lucio.guzzobot
 
 import com.lucio.guzzobot.data.remote.ToolCall
 import com.lucio.guzzobot.data.web.BraveSearch
+import com.lucio.guzzobot.data.web.EnginePauses
+import com.lucio.guzzobot.data.web.ExaSearch
+import com.lucio.guzzobot.data.web.FirecrawlSearch
+import com.lucio.guzzobot.data.web.LangSearch
 import com.lucio.guzzobot.data.web.Recency
 import com.lucio.guzzobot.data.web.SearchException
 import com.lucio.guzzobot.data.web.TavilySearch
@@ -127,19 +131,18 @@ class WebSearchTest {
             fail()
         } catch (error: SearchException) {
             assertTrue(error.message!!, error.message!!.contains("web_fetch"))
-            assertTrue(error.message!!.contains("Tavily"))
+            assertTrue(error.message!!.contains("Espandi le ricerche"))
         }
         val agent = server.takeRequest().getHeader("User-Agent")!!
         assertTrue("Wikimedia vuole nome e versione: $agent", Regex("^GUZZOBOT/[0-9.]+ ").containsMatchIn(agent))
     }
 
     @Test
-    fun `se il motore cade, si ripiega su Wikipedia e il modello sa perché`() = runBlocking {
+    fun `se il motore cade, si passa al successivo e il modello sa perché`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(401).setBody("{}"))
         server.enqueue(ok("""{"query":{"search":[{"title":"Roma","snippet":"capitale"}]}}"""))
         val runner = WebRunner(
-            engine = TavilySearch("sbagliata", json, base),
-            fallback = WikipediaSearch("it", json, base.trimEnd('/')),
+            engines = listOf(TavilySearch("sbagliata", json, base), WikipediaSearch("it", json, base.trimEnd('/'))),
             page = WebPage(allowPrivate = true),
             json = json,
         )
@@ -151,12 +154,139 @@ class WebSearchTest {
     }
 
     @Test
+    fun `un motore senza quota resta in pausa e non si riprova a ogni domanda`() = runBlocking {
+        var clock = 0L
+        val pauses = EnginePauses { clock }
+        val runner = WebRunner(
+            engines = listOf(FirecrawlSearch("", json, baseUrl = base), WikipediaSearch("it", json, base.trimEnd('/'))),
+            page = WebPage(allowPrivate = true),
+            json = json,
+            pauses = pauses,
+        )
+        val wiki = """{"query":{"search":[{"title":"Roma","snippet":"capitale"}]}}"""
+        server.enqueue(MockResponse().setResponseCode(429).setBody("{}"))
+        server.enqueue(ok(wiki))
+        val first = runner.execute(ToolCall("1", WebTools.SEARCH, """{"query":"roma"}"""))
+        assertTrue(first, first.contains("finito le ricerche di oggi"))
+        assertEquals(2, server.requestCount)
+
+        // Subito dopo Firecrawl non viene nemmeno chiamato.
+        server.enqueue(ok(wiki))
+        runner.execute(ToolCall("2", WebTools.SEARCH, """{"query":"roma"}"""))
+        assertEquals(3, server.requestCount)
+        assertTrue(server.takeRequest().path!!.startsWith("/v2/search"))
+        assertFalse(server.takeRequest().path!!.startsWith("/v2/search"))
+        assertFalse(server.takeRequest().path!!.startsWith("/v2/search"))
+
+        // Passata la pausa, si riprova.
+        clock += 11 * 60 * 1000L
+        server.enqueue(ok("""{"success":true,"data":{"web":[{"url":"https://a.it","title":"A"}]}}"""))
+        val later = runner.execute(ToolCall("3", WebTools.SEARCH, """{"query":"roma"}"""))
+        assertTrue(later, later.contains("(Firecrawl)"))
+    }
+
+    @Test
+    fun `se cadono tutti, il messaggio dice cosa è successo a ciascuno`() {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(503).setBody("{}"))
+        val runner = WebRunner(
+            engines = listOf(FirecrawlSearch("", json, baseUrl = base), WikipediaSearch("it", json, base.trimEnd('/'))),
+            page = WebPage(allowPrivate = true),
+            json = json,
+        )
+        try {
+            runBlocking { runner.execute(ToolCall("1", WebTools.SEARCH, """{"query":"x"}""")) }
+            fail()
+        } catch (error: SearchException) {
+            assertTrue(error.message!!, error.message!!.contains("Firecrawl ha risposto con l'errore 500"))
+            assertTrue(error.message!!.contains("Wikipedia ha risposto con l'errore 503"))
+        }
+    }
+
+    @Test
+    fun `Firecrawl senza chiave non manda nessuna autorizzazione`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"success":true,"data":{"web":[{"url":"https://a.it/1","title":"Uno","description":"primo","position":1}],
+                "news":[{"url":"https://b.it/n","title":"Notizia","snippet":"fresca","date":"2 ore fa"}]}}""",
+            ),
+        )
+        val engine = FirecrawlSearch("", json, country = "it", baseUrl = base)
+        assertEquals("Firecrawl", engine.label)
+        val hits = engine.search("mercati", 6, Recency.DAY, news = true)
+
+        val request = server.takeRequest()
+        assertEquals("/v2/search", request.path)
+        assertEquals(null, request.getHeader("Authorization"))
+        val body = json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals("mercati", body["query"]!!.jsonPrimitive.content)
+        assertEquals("qdr:d", body["tbs"]!!.jsonPrimitive.content)
+        assertEquals("IT", body["country"]!!.jsonPrimitive.content)
+        assertEquals("3", body["limit"]!!.jsonPrimitive.content)
+        assertTrue(body["sources"].toString(), body["sources"].toString().contains("news"))
+
+        assertEquals(listOf("Notizia", "Uno"), hits.map { it.title })
+        assertEquals("2 ore fa", hits[0].date)
+        assertEquals("primo", hits[1].snippet)
+    }
+
+    @Test
+    fun `Firecrawl con chiave la manda, e senza notizie cerca solo nel web`() = runBlocking {
+        server.enqueue(ok("""{"success":true,"data":[{"url":"https://a.it","title":"A","description":"d"}]}"""))
+        val engine = FirecrawlSearch("fc-123", json, baseUrl = base)
+        assertEquals("Firecrawl (con chiave)", engine.label)
+        val hits = engine.search("x", 6, null, news = false)
+        val request = server.takeRequest()
+        assertEquals("Bearer fc-123", request.getHeader("Authorization"))
+        val body = json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertFalse(body.containsKey("sources"))
+        assertFalse(body.containsKey("country"))
+        assertEquals("6", body["limit"]!!.jsonPrimitive.content)
+        assertEquals(listOf("https://a.it"), hits.map { it.url })
+    }
+
+    @Test
+    fun `Exa riceve la chiave nel suo header e restituisce gli estratti`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"results":[{"title":"Exa","url":"https://e.it","highlights":["uno","due"],
+                "publishedDate":"2026-12-12T10:00:00.000Z"}]}""",
+            ),
+        )
+        val hits = ExaSearch("exa-k", json, base).search("x", 5, Recency.WEEK, news = true)
+        val request = server.takeRequest()
+        assertEquals("exa-k", request.getHeader("x-api-key"))
+        val body = json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals("news", body["category"]!!.jsonPrimitive.content)
+        assertTrue(body.containsKey("startPublishedDate"))
+        assertEquals("Exa", hits.single().title)
+        assertTrue(hits.single().snippet, hits.single().snippet.contains("uno"))
+    }
+
+    @Test
+    fun `LangSearch usa la sua freschezza e legge webPages`() = runBlocking {
+        server.enqueue(
+            ok(
+                """{"code":200,"data":{"webPages":{"value":[{"name":"L","url":"https://l.it",
+                "snippet":"breve","datePublished":"2026-12-12"}]}}}""",
+            ),
+        )
+        val hits = LangSearch("ls-k", json, base).search("x", 5, Recency.MONTH, news = false)
+        val request = server.takeRequest()
+        assertEquals("Bearer ls-k", request.getHeader("Authorization"))
+        val body = json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals("oneMonth", body["freshness"]!!.jsonPrimitive.content)
+        assertEquals(listOf("L"), hits.map { it.title })
+        assertEquals("breve", hits.single().snippet)
+    }
+
+    @Test
     fun `web_fetch legge la pagina attraverso il runner`() = runBlocking {
         server.enqueue(
             MockResponse().setHeader("Content-Type", "text/html")
                 .setBody("<html><head><title>Orari</title></head><body><main><p>Apre alle 9.</p></main></body></html>"),
         )
-        val runner = WebRunner(WikipediaSearch("it", json), null, WebPage(allowPrivate = true), json)
+        val runner = WebRunner(listOf(WikipediaSearch("it", json)), WebPage(allowPrivate = true), json)
         val result = runner.execute(ToolCall("1", WebTools.FETCH, """{"url":"${server.url("/orari")}"}"""))
         assertTrue(result, result.startsWith("Titolo: Orari"))
         assertTrue(result.contains("Apre alle 9."))

@@ -38,7 +38,7 @@ class WebToolsTest {
             mcpClient = McpClient(json),
             secrets = SecretStore(app.getSharedPreferences("prova", 0)),
             json = json,
-            web = if (web) access.runner("", "", "it") else null,
+            web = if (web) access.runner({ "" }, "it") else null,
         )
     }
 
@@ -81,12 +81,27 @@ class WebToolsTest {
     }
 
     @Test
-    fun `il motore dipende dalle chiavi messe`() {
-        assertEquals("Wikipedia", access.runner("", "", "it").engineLabel)
-        assertFalse(access.runner("", "", "it").fullWeb)
-        assertEquals("Tavily", access.runner("tvly-x", "brave", "it").engineLabel)
-        assertEquals("Brave Search", access.runner(" ", "brave", "it").engineLabel)
-        assertTrue(access.runner("tvly-x", "", "it").fullWeb)
+    fun `senza chiavi cerca nel web intero con Firecrawl, senza registrazione`() {
+        val runner = access.runner({ "" }, "it")
+        assertEquals("Firecrawl", runner.engineLabel)
+        assertTrue(runner.fullWeb)
+        assertEquals(listOf("Firecrawl", "Wikipedia"), runner.labels)
+    }
+
+    @Test
+    fun `le chiavi messe vengono prima, nell'ordine della lista`() {
+        val keys = mapOf(WebAccess.BRAVE_SECRET to "b", WebAccess.TAVILY_SECRET to " tvly-x ")
+        val runner = access.runner({ keys[it].orEmpty() }, "it")
+        assertEquals(listOf("Tavily", "Brave Search", "Firecrawl", "Wikipedia"), runner.labels)
+        val firecrawl = access.runner({ if (it == WebAccess.FIRECRAWL_SECRET) "fc-x" else "" }, "it")
+        assertEquals(listOf("Firecrawl (con chiave)", "Firecrawl", "Wikipedia"), firecrawl.labels)
+    }
+
+    @Test
+    fun `ogni motore con chiave ha dove prenderla`() {
+        assertEquals(5, WebAccess.KEYED.size)
+        assertEquals(WebAccess.KEYED.size, WebAccess.KEYED.map { it.secret }.toSet().size)
+        WebAccess.KEYED.forEach { assertTrue(it.signupUrl, it.signupUrl.startsWith("https://")) }
     }
 
     @Test

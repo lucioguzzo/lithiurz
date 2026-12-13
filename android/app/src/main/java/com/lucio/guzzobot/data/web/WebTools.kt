@@ -110,9 +110,7 @@ object WebTools {
         append("accedere a internet. Apri le pagine più promettenti per verificare. ")
         append("Cita le fonti con link markdown, e distingui ciò che hai letto da ciò che deduci.")
         if (!fullWeb) {
-            append(" La ricerca ora copre solo Wikipedia; web_fetch invece apre qualsiasi pagina. ")
-            append("Se serve il web intero, l'utente può aggiungere una chiave di ricerca gratuita ")
-            append("in Impostazioni › Accesso al web.")
+            append(" La ricerca ora copre solo Wikipedia; web_fetch invece apre qualsiasi pagina.")
         }
     }
 
@@ -172,19 +170,31 @@ object WebTools {
 }
 
 /**
- * Chi esegue davvero gli strumenti del web: il motore scelto, con Wikipedia
- * sempre pronta come ripiego, e la lettura delle pagine dal telefono.
+ * Chi esegue davvero gli strumenti del web: i motori in ordine, dal primo
+ * che l'utente ha configurato fino a quelli che non chiedono nulla, e la
+ * lettura delle pagine dal telefono.
+ *
+ * Se un motore ha finito la quota si passa al successivo, e lo si lascia in
+ * pausa per un po': riprovarlo a ogni domanda vorrebbe dire aspettare un
+ * errore ogni volta.
  */
 class WebRunner(
-    private val engine: SearchEngine,
-    private val fallback: SearchEngine?,
+    private val engines: List<SearchEngine>,
     private val page: WebPage,
     private val json: Json,
+    private val pauses: EnginePauses = EnginePauses(),
 ) {
-    /** True se si cerca nel web intero, non solo su Wikipedia. */
-    val fullWeb: Boolean get() = engine !is WikipediaSearch
+    init {
+        require(engines.isNotEmpty()) { "Serve almeno un motore" }
+    }
 
-    val engineLabel: String get() = engine.label
+    /** True se si cerca nel web intero, non solo su Wikipedia. */
+    val fullWeb: Boolean get() = engines.any { it !is WikipediaSearch }
+
+    val engineLabel: String get() = engines.first().label
+
+    /** I motori nell'ordine in cui vengono provati: per dirlo all'utente. */
+    val labels: List<String> get() = engines.map { it.label }
 
     suspend fun execute(call: ToolCall): String {
         val arguments = WebTools.arguments(call.arguments, json)
@@ -207,41 +217,106 @@ class WebRunner(
 
     private suspend fun search(query: String, recency: Recency?, news: Boolean): String {
         if (query.isBlank()) throw SearchException("Serve cosa cercare")
-        return try {
-            WebTools.formatHits(query, engine.label, engine.search(query, MAX_RESULTS, recency, news))
-        } catch (error: Throwable) {
-            if (error is kotlinx.coroutines.CancellationException) throw error
-            val backup = fallback ?: throw error
-            // Meglio Wikipedia che niente, ma il modello deve sapere perché.
-            val note = "${engine.label} non ha risposto (${error.message}): ripiego su ${backup.label}."
-            WebTools.formatHits(query, backup.label, backup.search(query, MAX_RESULTS, recency, news), note)
+        val ready = engines.filterNot { pauses.paused(it.id) }
+        // Se sono tutti in pausa si riprova comunque l'ultimo: meglio un
+        // tentativo che una risposta sicuramente vuota.
+        val order = ready.ifEmpty { listOf(engines.last()) }
+        val failures = mutableListOf<String>()
+        var last: Throwable? = null
+        for (engine in order) {
+            try {
+                val hits = engine.search(query, MAX_RESULTS, recency, news)
+                val note = failures.takeIf { it.isNotEmpty() }?.let {
+                    it.joinToString("; ") + ": ho usato ${engine.label}."
+                }
+                return WebTools.formatHits(query, engine.label, hits, note)
+            } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                last = error
+                failures += "${engine.label} non ha risposto (${error.message})"
+                (error as? SearchException)?.code?.let { code ->
+                    when {
+                        quotaError(code) -> pauses.pause(engine.id, if (code == 429) QUICK_PAUSE else LONG_PAUSE)
+                        code == 401 || code == 403 -> pauses.pause(engine.id, LONG_PAUSE)
+                    }
+                }
+            }
         }
+        throw SearchException(failures.joinToString("; ").ifBlank { last?.message ?: "Ricerca non riuscita" })
     }
 
     private companion object {
         const val MAX_RESULTS = 6
+        const val QUICK_PAUSE = 10 * 60 * 1000L
+        const val LONG_PAUSE = 6 * 60 * 60 * 1000L
     }
 }
 
-/** Costruisce il WebRunner secondo le chiavi che l'utente ha messo. */
+/** I motori messi in pausa, con l'ora in cui tornano disponibili. */
+class EnginePauses(private val now: () -> Long = System::currentTimeMillis) {
+    private val until = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun pause(id: String, millis: Long) {
+        until[id] = now() + millis
+    }
+
+    fun paused(id: String): Boolean = (until[id] ?: 0L) > now()
+}
+
+/** Un motore che si attiva con una chiave, e dove la si prende gratis. */
+data class KeyedEngine(
+    val secret: String,
+    val name: String,
+    val signupUrl: String,
+)
+
+/**
+ * Costruisce il WebRunner con i motori che l'utente ha attivato.
+ *
+ * Senza nessuna chiave funziona già: Firecrawl cerca nel web intero senza
+ * registrazione, e Wikipedia resta come ultima risorsa. Le chiavi servono
+ * solo ad averne di più.
+ */
 class WebAccess(
     private val json: Json,
     private val page: WebPage = WebPage(),
+    private val pauses: EnginePauses = EnginePauses(),
 ) {
-    fun runner(tavilyKey: String, braveKey: String, language: String): WebRunner {
-        val wikipedia = WikipediaSearch(language, json)
-        val engine = when {
-            tavilyKey.isNotBlank() -> TavilySearch(tavilyKey.trim(), json)
-            braveKey.isNotBlank() -> BraveSearch(braveKey.trim(), json)
-            else -> wikipedia
+    fun runner(
+        key: (String) -> String,
+        language: String,
+        country: String = java.util.Locale.getDefault().country,
+    ): WebRunner {
+        val keyed = KEYED.mapNotNull { engine ->
+            val value = key(engine.secret).trim()
+            if (value.isBlank()) null else build(engine.secret, value, country)
         }
-        return WebRunner(engine, wikipedia.takeIf { engine !== it }, page, json)
+        val engines = keyed + FirecrawlSearch("", json, country) + WikipediaSearch(language, json)
+        return WebRunner(engines, page, json, pauses)
+    }
+
+    private fun build(secret: String, value: String, country: String): SearchEngine = when (secret) {
+        TAVILY_SECRET -> TavilySearch(value, json)
+        EXA_SECRET -> ExaSearch(value, json)
+        LANGSEARCH_SECRET -> LangSearch(value, json)
+        FIRECRAWL_SECRET -> FirecrawlSearch(value, json, country)
+        else -> BraveSearch(value, json)
     }
 
     companion object {
         const val TAVILY_SECRET = "web_tavily"
+        const val EXA_SECRET = "web_exa"
+        const val LANGSEARCH_SECRET = "web_langsearch"
+        const val FIRECRAWL_SECRET = "web_firecrawl"
         const val BRAVE_SECRET = "web_brave"
-        const val TAVILY_SIGNUP = "https://app.tavily.com"
-        const val BRAVE_SIGNUP = "https://api-dashboard.search.brave.com"
+
+        /** In quest'ordine: prima i piani gratuiti più generosi e senza carta. */
+        val KEYED = listOf(
+            KeyedEngine(EXA_SECRET, "Exa", "https://dashboard.exa.ai"),
+            KeyedEngine(TAVILY_SECRET, "Tavily", "https://app.tavily.com"),
+            KeyedEngine(LANGSEARCH_SECRET, "LangSearch", "https://langsearch.com"),
+            KeyedEngine(FIRECRAWL_SECRET, "Firecrawl", "https://www.firecrawl.dev/app"),
+            KeyedEngine(BRAVE_SECRET, "Brave Search", "https://api-dashboard.search.brave.com"),
+        )
     }
 }

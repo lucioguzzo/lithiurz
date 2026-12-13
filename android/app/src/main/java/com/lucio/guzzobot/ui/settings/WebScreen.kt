@@ -1,5 +1,6 @@
 package com.lucio.guzzobot.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +12,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,6 +29,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,9 +51,9 @@ import kotlinx.coroutines.launch
 /**
  * Accesso al web: acceso o spento, e con quale motore di ricerca.
  *
- * Senza chiavi il modello legge comunque qualsiasi pagina e cerca su
- * Wikipedia; con una chiave Tavily (gratuita, senza carta) cerca nel web
- * intero. La strada consigliata è la prima della lista e costa un minuto.
+ * Funziona senza iscriversi a niente: Firecrawl cerca nel web intero senza
+ * chiave, e Wikipedia fa da ripiego. Le chiavi gratuite, per chi vuole più
+ * ricerche, stanno in una sezione a parte, chiusa.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,16 +61,15 @@ fun WebScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    var tavily by remember { mutableStateOf(viewModel.webKey(WebAccess.TAVILY_SECRET)) }
-    var brave by remember { mutableStateOf(viewModel.webKey(WebAccess.BRAVE_SECRET)) }
+    val keys = remember {
+        mutableStateMapOf<String, String>().apply {
+            WebAccess.KEYED.forEach { put(it.secret, viewModel.webKey(it.secret)) }
+        }
+    }
+    var expanded by remember { mutableStateOf(keys.values.any { it.isNotBlank() }) }
     var testing by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<String?>(null) }
-
-    val engine = when {
-        tavily.isNotBlank() -> "Tavily"
-        brave.isNotBlank() -> "Brave Search"
-        else -> null
-    }
+    val active = WebAccess.KEYED.filter { keys[it.secret].orEmpty().isNotBlank() }.map { it.name }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -122,76 +124,22 @@ fun WebScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 Switch(checked = settings.webAccess, onCheckedChange = viewModel::setWebAccess)
             }
 
+            // La cosa che conta: funziona così com'è, senza iscriversi a niente.
             Text(
-                text = if (engine != null) {
-                    stringResource(R.string.web_engine_full, engine)
-                } else {
-                    stringResource(R.string.web_engine_wikipedia)
-                },
+                text = stringResource(R.string.web_keyless_ready),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (engine != null) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onBackground
-                },
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
             )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            SectionTitle(stringResource(R.string.web_tavily_title))
-            Text(
-                text = stringResource(R.string.web_tavily_detail),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
-            Text(
-                text = stringResource(R.string.web_tavily_steps),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            )
-            Button(
-                onClick = { uri.openUri(WebAccess.TAVILY_SIGNUP) },
-                modifier = Modifier.padding(horizontal = 20.dp),
-            ) {
-                Text(stringResource(R.string.web_tavily_get))
+            if (active.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.web_engines_order, active.joinToString(" → ")),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
             }
-            KeyField(
-                label = stringResource(R.string.web_tavily_key),
-                value = tavily,
-                onChange = {
-                    tavily = it
-                    outcome = null
-                    viewModel.setWebKey(WebAccess.TAVILY_SECRET, it)
-                },
-            )
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            SectionTitle(stringResource(R.string.web_brave_title))
-            Text(
-                text = stringResource(R.string.web_brave_detail),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
-            TextButton(
-                onClick = { uri.openUri(WebAccess.BRAVE_SIGNUP) },
-                modifier = Modifier.padding(horizontal = 8.dp),
-            ) {
-                Text(stringResource(R.string.web_brave_get))
-            }
-            KeyField(
-                label = stringResource(R.string.web_brave_key),
-                value = brave,
-                onChange = {
-                    brave = it
-                    outcome = null
-                    viewModel.setWebKey(WebAccess.BRAVE_SECRET, it)
-                },
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             Row(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -205,10 +153,11 @@ fun WebScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                         scope.launch {
                             outcome = try {
                                 val result = viewModel.testWebSearch()
+                                val engine = Regex("\\(([^)]+)\\):").find(result)?.groupValues?.get(1)
                                 val first = result.lineSequence()
                                     .firstOrNull { it.trimStart().startsWith("1.") }
                                     ?.trim()?.removePrefix("1.")?.trim()
-                                if (first != null) "✓ $first" else result.take(200)
+                                if (first != null) "✓ ${engine?.let { "$it · " }.orEmpty()}$first" else result.take(200)
                             } catch (error: Throwable) {
                                 if (error is kotlinx.coroutines.CancellationException) throw error
                                 "✗ " + (error.message ?: error.javaClass.simpleName)
@@ -241,8 +190,72 @@ fun WebScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            // Le chiavi stanno qui sotto, chiuse: servono solo a chi vuole
+            // più ricerche, e nessuno deve iscriversi per usare il web.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.web_expand_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = stringResource(R.string.web_expand_detail),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (expanded) {
+                WebAccess.KEYED.forEach { engine ->
+                    SectionTitle(engine.name)
+                    Text(
+                        text = stringResource(engineDetail(engine.secret)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    TextButton(
+                        onClick = { uri.openUri(engine.signupUrl) },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.web_get_key, engine.name))
+                    }
+                    KeyField(
+                        label = stringResource(R.string.web_key_label, engine.name),
+                        value = keys[engine.secret].orEmpty(),
+                        onChange = {
+                            keys[engine.secret] = it
+                            outcome = null
+                            viewModel.setWebKey(engine.secret, it)
+                        },
+                    )
+                }
+            }
         }
     }
+}
+
+private fun engineDetail(secret: String): Int = when (secret) {
+    WebAccess.EXA_SECRET -> R.string.web_exa_detail
+    WebAccess.TAVILY_SECRET -> R.string.web_tavily_detail
+    WebAccess.LANGSEARCH_SECRET -> R.string.web_langsearch_detail
+    WebAccess.FIRECRAWL_SECRET -> R.string.web_firecrawl_detail
+    else -> R.string.web_brave_detail
 }
 
 @Composable

@@ -244,32 +244,50 @@ anno fa. Nella chat si vede cosa sta facendo («Cerco sul web: …», «Leggo �
 cercare non chiede conferme: è come aprire una pagina nel browser. Vale nella
 chat, nella modalità agente, nei compiti pianificati e in JARVIS.
 
-### Con quale motore
+### Senza registrarsi
 
-In **Impostazioni › Accesso al web**:
+**Funziona appena installata, senza account né chiavi.** La ricerca predefinita
+è **Firecrawl senza chiave**: cerca nel web intero (anche tra le notizie, e
+filtra per ultimo giorno, settimana, mese o anno) con una semplice richiesta,
+senza nessuna registrazione. I risultati arrivano nel paese del telefono. Se
+Firecrawl non risponde, si ripiega su **Wikipedia**, anche questa senza chiave.
 
-| Motore | Costo | Cosa serve |
+Firecrawl senza chiave ha un tetto giornaliero **per rete** (per indirizzo IP),
+di cui non pubblica le cifre: per un uso personale basta, ma due telefoni sulla
+stessa rete se lo dividono.
+
+### Espandi le ricerche (facoltativo)
+
+In **Impostazioni › Accesso al web › Espandi le ricerche** c'è una sezione
+chiusa, per chi vuole più ricerche. Ogni chiave gratuita si aggiunge alle
+altre, e GUZZOBOT le usa in quest'ordine: **prima le chiavi, poi Firecrawl
+senza chiave, poi Wikipedia**. Quando un motore finisce la quota o rifiuta la
+chiave, va in pausa (10 minuti se chiede solo di rallentare, 6 ore se la quota
+è finita) e si passa da soli al successivo; il modello sa quale ha usato.
+
+| Motore | Gratis | Carta di credito |
 |---|---|---|
-| **Tavily** (consigliato) | **1.000 ricerche al mese gratis**, senza carta di credito; ripartono il primo del mese | una chiave da [app.tavily.com](https://app.tavily.com) |
-| **Brave Search** | 5 $ di credito al mese (circa 1.000 ricerche), ma l'attivazione chiede una carta | una chiave dalla [dashboard di Brave](https://api-dashboard.search.brave.com) |
-| **Wikipedia** | gratis, senza chiave | niente: è il ripiego |
+| **Exa** | 10 $ di credito al mese, circa 2.500 ricerche | no |
+| **Tavily** | 1.000 ricerche al mese | no |
+| **LangSearch** | una quota ogni giorno, riparte a mezzanotte UTC | no |
+| **Firecrawl** (con account) | 1.000 crediti al mese, circa 500 ricerche | no |
+| **Brave Search** | 5 $ di credito al mese, circa 1.000 ricerche | **sì**, per attivarlo |
 
-Senza chiavi il modello apre comunque **qualsiasi pagina**, ma cerca solo su
-Wikipedia, che copre i fatti e non le notizie di oggi, e limita le ricerche
-anonime. Con la chiave di Tavily la ricerca copre il web intero. Se il motore
-scelto non risponde (chiave sbagliata, ricerche del mese finite), si ripiega su
-Wikipedia e il modello sa perché. Il pulsante **«Prova una ricerca»** dice
-subito se la chiave funziona.
-
+Il pulsante **«Prova una ricerca»** dice subito quale motore ha risposto.
 Le cifre vengono dalle pagine ufficiali:
+[Firecrawl senza chiave](https://www.firecrawl.dev/blog/firecrawl-keyless-launch),
+[limiti di Firecrawl](https://docs.firecrawl.dev/rate-limits),
+[prezzi di Exa](https://exa.ai/pricing),
 [crediti di Tavily](https://docs.tavily.com/documentation/api-credits),
 [prezzi di Brave](https://api-dashboard.search.brave.com/documentation/pricing).
-Il grounding con Google Search di Gemini, invece, non rientra nel piano gratuito.
+Il grounding con Google Search di Gemini, invece, non rientra nel piano gratuito,
+e le API di ricerca di Bing e Google sono chiuse.
 
 ### Privacy
 
 Le pagine si aprono **dal telefono**, senza passare da altri servizi. Le parole
-cercate vanno al motore scelto. GUZZOBOT non apre mai gli indirizzi della rete
+cercate vanno a Firecrawl (o al motore della chiave che hai messo) e, se serve,
+a Wikipedia. GUZZOBOT non apre mai gli indirizzi della rete
 di casa (router, stampanti, `localhost`), nemmeno dopo un reindirizzamento: il
 controllo avviene sull'indirizzo a cui ci si collega davvero. Si apre solo
 `http` e `https`, e non i file del telefono.

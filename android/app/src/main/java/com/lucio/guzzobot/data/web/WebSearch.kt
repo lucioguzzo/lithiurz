@@ -29,11 +29,11 @@ data class SearchHit(
 )
 
 /** Quanto indietro guardare: lo decide il modello, secondo la domanda. */
-enum class Recency(val tavily: String, val brave: String) {
-    DAY("day", "pd"),
-    WEEK("week", "pw"),
-    MONTH("month", "pm"),
-    YEAR("year", "py");
+enum class Recency(val tavily: String, val brave: String, val google: String, val langsearch: String, val days: Int) {
+    DAY("day", "pd", "qdr:d", "oneDay", 1),
+    WEEK("week", "pw", "qdr:w", "oneWeek", 7),
+    MONTH("month", "pm", "qdr:m", "oneMonth", 31),
+    YEAR("year", "py", "qdr:y", "oneYear", 366);
 
     companion object {
         fun of(value: String?): Recency? = entries.firstOrNull { it.tavily == value?.trim()?.lowercase() }
@@ -42,6 +42,9 @@ enum class Recency(val tavily: String, val brave: String) {
 
 interface SearchEngine {
     val label: String
+
+    /** Chiave per ricordare un motore in pausa (quota finita) fra una ricerca e l'altra. */
+    val id: String get() = label
     suspend fun search(query: String, max: Int, recency: Recency?, news: Boolean): List<SearchHit>
 }
 
@@ -206,8 +209,8 @@ class WikipediaSearch(
                             "Wikipedia limita le ricerche senza chiave e per ora non risponde. " +
                                 "Puoi aprire direttamente le pagine con web_fetch (per esempio " +
                                 "${host.trimEnd('/')}/wiki/Titolo_della_voce, o il sito di un giornale). " +
-                                "Per cercare nel web intero l'utente può aggiungere una chiave " +
-                                "Tavily gratuita in Impostazioni › Accesso al web."
+                                "Per avere più ricerche l'utente può aggiungere una chiave gratuita " +
+                                "in Impostazioni › Accesso al web › Espandi le ricerche."
                         } else {
                             "Wikipedia ha risposto con l'errore ${response.code}"
                         },
@@ -231,8 +234,201 @@ class WikipediaSearch(
         }
 }
 
-private fun kotlinx.serialization.json.JsonElement?.array(): JsonArray =
+/** Le risposte che vogliono dire «per ora basta»: quota finita o troppe richieste. */
+internal fun quotaError(code: Int): Boolean = code == 402 || code == 429 || code == 432 || code == 433
+
+/**
+ * Firecrawl: cerca nel web intero e, senza chiave, non chiede nessuna
+ * registrazione. Il limite senza chiave è giornaliero e per indirizzo IP;
+ * con una chiave gratuita (1.000 crediti al mese) si va oltre.
+ */
+class FirecrawlSearch(
+    private val apiKey: String,
+    private val json: Json,
+    /** Paese dei risultati (codice ISO, es. "IT"); vuoto = quello di Firecrawl (USA). */
+    private val country: String = "",
+    private val baseUrl: String = "https://api.firecrawl.dev",
+    private val client: OkHttpClient = searchClient,
+) : SearchEngine {
+
+    private val keyless get() = apiKey.isBlank()
+
+    override val label get() = if (keyless) "Firecrawl" else "Firecrawl (con chiave)"
+    override val id get() = if (keyless) "firecrawl" else "firecrawl-key"
+
+    override suspend fun search(query: String, max: Int, recency: Recency?, news: Boolean): List<SearchHit> =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject {
+                put("query", query)
+                // Il limite vale per ciascuna fonte: con le notizie sono due elenchi.
+                val limit = max.coerceIn(1, 10)
+                put("limit", if (news) (limit + 1) / 2 else limit)
+                recency?.let { put("tbs", it.google) }
+                country.trim().takeIf { it.length == 2 && it.all(Char::isLetter) }
+                    ?.let { put("country", it.uppercase()) }
+                if (news) {
+                    put(
+                        "sources",
+                        JsonArray(listOf(JsonPrimitive("web"), JsonPrimitive("news"))),
+                    )
+                }
+            }
+            val request = Request.Builder()
+                .url("${baseUrl.trimEnd('/')}/v2/search")
+                .apply { if (!keyless) header("Authorization", "Bearer ${apiKey.trim()}") }
+                .post(json.encodeToString(JsonObject.serializer(), body).toRequestBody(JSON_TYPE))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw SearchException(
+                        when {
+                            response.code == 401 -> "La chiave Firecrawl non è valida"
+                            response.code == 429 && keyless ->
+                                "Firecrawl senza chiave ha finito le ricerche di oggi per questa rete"
+                            response.code == 402 -> "I crediti Firecrawl del mese sono finiti"
+                            response.code == 429 -> "Firecrawl chiede di rallentare"
+                            else -> "Firecrawl ha risposto con l'errore ${response.code}"
+                        },
+                        response.code,
+                    )
+                }
+                val data = json.parseToJsonElement(text).jsonObject["data"]
+                // Con le notizie la risposta ha due elenchi: prima le notizie, poi il web.
+                val groups = when (data) {
+                    is JsonObject -> listOf(data["news"], data["web"])
+                    is JsonArray -> listOf(data)
+                    else -> emptyList()
+                }
+                groups.flatMap { it.array() }.mapNotNull { element ->
+                    val item = element as? JsonObject ?: return@mapNotNull null
+                    val url = item.string("url") ?: return@mapNotNull null
+                    SearchHit(
+                        title = item.string("title").orEmpty(),
+                        url = url,
+                        snippet = (item.string("description") ?: item.string("snippet")).orEmpty(),
+                        date = item.string("date"),
+                    )
+                }.distinctBy { it.url }.take(max)
+            }
+        }
+}
+
+/**
+ * Exa: un indice pensato per i modelli. Il piano gratuito rinnova 10 $ al
+ * mese, circa 2.500 ricerche del tipo più economico, senza carta.
+ */
+class ExaSearch(
+    private val apiKey: String,
+    private val json: Json,
+    private val baseUrl: String = "https://api.exa.ai",
+    private val client: OkHttpClient = searchClient,
+    private val today: () -> java.time.LocalDate = { java.time.LocalDate.now() },
+) : SearchEngine {
+
+    override val label = "Exa"
+
+    override suspend fun search(query: String, max: Int, recency: Recency?, news: Boolean): List<SearchHit> =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject {
+                put("query", query)
+                // «lite» è il tipo più economico: 4 $ ogni mille ricerche.
+                put("type", "lite")
+                put("numResults", max.coerceIn(1, 10))
+                put("contents", buildJsonObject { put("highlights", buildJsonObject { put("maxCharacters", 600) }) })
+                recency?.let { put("startPublishedDate", today().minusDays(it.days.toLong()).toString()) }
+                if (news) put("category", "news")
+            }
+            val request = Request.Builder()
+                .url("${baseUrl.trimEnd('/')}/search")
+                .header("x-api-key", apiKey.trim())
+                .post(json.encodeToString(JsonObject.serializer(), body).toRequestBody(JSON_TYPE))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw SearchException(
+                        when (response.code) {
+                            401, 403 -> "La chiave Exa non è valida"
+                            402 -> "Il credito Exa del mese è finito: si rinnova il primo del mese"
+                            429 -> "Exa chiede di rallentare"
+                            else -> "Exa ha risposto con l'errore ${response.code}"
+                        },
+                        response.code,
+                    )
+                }
+                json.parseToJsonElement(text).jsonObject["results"].array().mapNotNull { element ->
+                    val item = element as? JsonObject ?: return@mapNotNull null
+                    val url = item.string("url") ?: return@mapNotNull null
+                    val highlights = item["highlights"].array()
+                        .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+                        .joinToString(" … ")
+                    SearchHit(
+                        title = item.string("title").orEmpty(),
+                        url = url,
+                        snippet = highlights.ifBlank { item.string("text").orEmpty().take(600) },
+                        date = item.string("publishedDate")?.take(10),
+                    )
+                }
+            }
+        }
+}
+
+/**
+ * LangSearch: ricerca web gratuita, con una quota che si rinnova ogni giorno
+ * a mezzanotte UTC. Serve una chiave, gratis.
+ */
+class LangSearch(
+    private val apiKey: String,
+    private val json: Json,
+    private val baseUrl: String = "https://api.langsearch.com",
+    private val client: OkHttpClient = searchClient,
+) : SearchEngine {
+
+    override val label = "LangSearch"
+
+    override suspend fun search(query: String, max: Int, recency: Recency?, news: Boolean): List<SearchHit> =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject {
+                put("query", query)
+                put("count", max.coerceIn(1, 20))
+                put("freshness", recency?.langsearch ?: "noLimit")
+            }
+            val request = Request.Builder()
+                .url("${baseUrl.trimEnd('/')}/v1/web-search")
+                .header("Authorization", "Bearer ${apiKey.trim()}")
+                .post(json.encodeToString(JsonObject.serializer(), body).toRequestBody(JSON_TYPE))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw SearchException(
+                        when (response.code) {
+                            401, 403 -> "La chiave LangSearch non è valida"
+                            429 -> "LangSearch ha finito la quota di oggi: riparte a mezzanotte UTC"
+                            else -> "LangSearch ha risposto con l'errore ${response.code}"
+                        },
+                        response.code,
+                    )
+                }
+                val root = json.parseToJsonElement(text).jsonObject
+                root["data"]?.jsonObject?.get("webPages")?.jsonObject?.get("value").array().mapNotNull { element ->
+                    val item = element as? JsonObject ?: return@mapNotNull null
+                    val url = item.string("url") ?: return@mapNotNull null
+                    SearchHit(
+                        title = item.string("name").orEmpty(),
+                        url = url,
+                        snippet = (item.string("snippet") ?: item.string("summary") ?: item.string("text"))
+                            .orEmpty().take(700),
+                        date = item.string("datePublished")?.take(10),
+                    )
+                }
+            }
+        }
+}
+
+internal fun kotlinx.serialization.json.JsonElement?.array(): JsonArray =
     (this as? JsonArray) ?: runCatching { this?.jsonArray }.getOrNull() ?: JsonArray(emptyList())
 
-private fun JsonObject.string(key: String): String? =
+internal fun JsonObject.string(key: String): String? =
     (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

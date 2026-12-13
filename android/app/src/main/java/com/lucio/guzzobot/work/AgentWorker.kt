@@ -21,7 +21,6 @@ import com.lucio.guzzobot.data.skills.SkillCatalog
 import com.lucio.guzzobot.data.skills.SkillTools
 import com.lucio.guzzobot.data.agent.ImageMaker
 import com.lucio.guzzobot.data.agent.ToolHub
-import com.lucio.guzzobot.data.web.WebAccess
 import com.lucio.guzzobot.data.model.Roles
 import com.lucio.guzzobot.data.workspace.WorkspaceFactory
 import kotlinx.coroutines.flow.first
@@ -84,8 +83,7 @@ class AgentWorker(
                 json = container.json,
                 skills = settings.skills,
                 web = if (!settings.webAccess) null else container.webAccess.runner(
-                    tavilyKey = container.secretStore.apiKey(WebAccess.TAVILY_SECRET),
-                    braveKey = container.secretStore.apiKey(WebAccess.BRAVE_SECRET),
+                    key = container.secretStore::apiKey,
                     language = settings.voiceLanguage.substringBefore('-')
                         .ifBlank { java.util.Locale.getDefault().language },
                 ),
