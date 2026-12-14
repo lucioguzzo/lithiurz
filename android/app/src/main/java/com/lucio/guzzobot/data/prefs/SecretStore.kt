@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class SecretStore(private val prefs: SharedPreferences) {
 
-    constructor(context: Context) : this(encrypted(context))
+    constructor(context: Context) : this(open(context))
 
     private val revision = MutableStateFlow(0)
 
@@ -37,19 +37,60 @@ class SecretStore(private val prefs: SharedPreferences) {
     companion object {
         private const val FILE = "guzzobot_secure_keys"
 
-        /**
-         * Se il Keystore non riesce più a decifrare il file — succede dopo
-         * certi ripristini o aggiornamenti di sistema — l'app non deve
-         * morire a ogni avvio: si butta il file illeggibile e si riparte
-         * senza chiavi. Perderle è brutto; non poter più aprire l'app è peggio.
-         */
-        private fun encrypted(context: Context): SharedPreferences =
-            runCatching { open(context) }.getOrElse {
-                context.deleteSharedPreferences(FILE)
-                open(context)
-            }
+        /** Dove finiscono le chiavi finché il Keystore del telefono non funziona. */
+        internal const val FALLBACK = "guzzobot_keys_fallback"
 
-        private fun open(context: Context): SharedPreferences {
+        private const val ATTEMPTS = 3
+
+        /**
+         * Il file cifrato, se il Keystore collabora. Non deve mai far cadere
+         * l'app: su certi telefoni il Keystore fallisce mentre crea la chiave
+         * («Memory allocation failed», codice -41), a volte di passaggio, a
+         * volte di continuo.
+         *
+         * 1. Si riprova qualche volta: spesso è un errore momentaneo.
+         * 2. Se il file esiste ma non si decifra più (dopo certi ripristini o
+         *    aggiornamenti di sistema) lo si butta e si riparte senza chiavi.
+         * 3. Se il Keystore proprio non va, le chiavi stanno in preferenze
+         *    normali: private dell'app come tutto il resto dei suoi dati, ma
+         *    non cifrate. Meglio di un'app che non si apre più. Appena il
+         *    Keystore torna a funzionare passano nel file cifrato.
+         */
+        internal fun open(
+            context: Context,
+            encrypted: (Context) -> SharedPreferences = ::encrypted,
+            pause: (Long) -> Unit = Thread::sleep,
+        ): SharedPreferences {
+            val plain = context.getSharedPreferences(FALLBACK, Context.MODE_PRIVATE)
+            val secure = attempt(context, encrypted, pause)
+                ?: run {
+                    context.deleteSharedPreferences(FILE)
+                    attempt(context, encrypted, pause)
+                }
+                ?: return plain
+            val waiting = plain.all.filterValues { it is String }
+            if (waiting.isNotEmpty()) {
+                val moved = secure.edit().apply {
+                    waiting.forEach { (key, value) -> putString(key, value as String) }
+                }.commit()
+                if (moved) plain.edit().clear().commit()
+            }
+            return secure
+        }
+
+        private fun attempt(
+            context: Context,
+            encrypted: (Context) -> SharedPreferences,
+            pause: (Long) -> Unit,
+        ): SharedPreferences? {
+            repeat(ATTEMPTS) { index ->
+                runCatching { return encrypted(context) }
+                if (index < ATTEMPTS - 1) pause(150L * (index + 1))
+            }
+            return null
+        }
+
+        private fun encrypted(context: Context): SharedPreferences {
             val masterKey = MasterKey.Builder(context)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                 .build()
