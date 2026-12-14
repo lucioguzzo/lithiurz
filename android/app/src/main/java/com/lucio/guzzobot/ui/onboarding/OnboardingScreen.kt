@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.lucio.guzzobot.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lucio.guzzobot.ui.settings.OpenRouterLoginCard
 import com.lucio.guzzobot.ui.chat.ChatViewModel
 import com.lucio.guzzobot.ui.components.GuzzoBotLogo
 import kotlinx.coroutines.launch
@@ -155,6 +157,7 @@ private fun KeyStep(
     var checking by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
+    val openRouter by viewModel.openRouterLogin.collectAsStateWithLifecycle()
 
     // Gli appunti si guardano solo al ritorno nell'app, e solo per vedere se
     // contengono una chiave: qualunque altra cosa viene scartata subito.
@@ -194,11 +197,19 @@ private fun KeyStep(
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
         )
+        // La via più rapida: un accesso, nessuna chiave da copiare.
+        OpenRouterLoginCard(viewModel = viewModel, modifier = Modifier.padding(top = 16.dp))
+        Text(
+            text = stringResource(R.string.onboarding_or_google),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(top = 24.dp),
+        )
         Text(
             text = stringResource(R.string.onboarding_key_why),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 12.dp),
+            modifier = Modifier.padding(top = 8.dp),
         )
 
         Button(
@@ -324,7 +335,7 @@ private fun KeyStep(
             modifier = Modifier.padding(top = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (done) {
+            if (done || openRouter is ChatViewModel.OpenRouterLoginState.Connected) {
                 Button(onClick = onNext, shape = RoundedCornerShape(14.dp)) {
                     Text(stringResource(R.string.onboarding_continue))
                 }

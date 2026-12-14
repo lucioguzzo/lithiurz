@@ -216,7 +216,7 @@
     <string name="free_start">No key configured. You can start for free.</string>
     <string name="onboarding_welcome">GUZZOBOT has no servers of its own: it talks straight to the model you choose, and conversations stay on your phone. That is why it needs a model — and you can start for free, in a couple of minutes.</string>
     <string name="onboarding_start">Let\'s start</string>
-    <string name="onboarding_key_title">Start free with Gemini</string>
+    <string name="onboarding_key_title">Start for free</string>
     <string name="onboarding_key_why">Google\'s Gemini is the best free tier: no credit card, and among the free ones it is the only one that can also read images. It needs a key, and no app can get it for you: Google does not allow it, and giving the app access to your account would achieve nothing. But we do the hard part.</string>
     <string name="onboarding_open_studio">Open the key page</string>
     <string name="onboarding_step_1">On your phone you are already signed in with your Google account: no need to sign in again.</string>
@@ -340,4 +340,23 @@
     <string name="web_privacy">Search words go to Firecrawl (or to the engine of your key) and, when needed, Wikipedia. Pages are opened from the phone, without going through other services. Home network addresses are never opened.</string>
     <string name="web_test">Try a search</string>
     <string name="web_testing">Searching…</string>
+    <string name="openrouter_title">Fastest: sign in with OpenRouter</string>
+    <string name="openrouter_detail">Free, no card. Sign in to your OpenRouter account, or create one, and the key arrives by itself: nothing to copy. 50 messages a day with free models that can use tools, agent mode included.</string>
+    <string name="openrouter_login">Sign in with OpenRouter</string>
+    <string name="openrouter_waiting">Waiting for the OpenRouter sign-in…</string>
+    <string name="openrouter_waiting_hint">Finish signing in in the browser, then come back here.</string>
+    <string name="openrouter_page_title">Almost done</string>
+    <string name="openrouter_page_body">Go back to GUZZOBOT: the connection completes by itself.</string>
+    <string name="openrouter_page_back">Back to GUZZOBOT</string>
+    <string name="openrouter_cancelled">OpenRouter sign-in cancelled</string>
+    <string name="openrouter_timeout">The OpenRouter sign-in did not arrive in time: try again</string>
+    <string name="openrouter_failed">OpenRouter sign-in failed</string>
+    <string name="openrouter_connected">OpenRouter connected: free models ready</string>
+    <string name="onboarding_or_google">Or with a Google AI Studio key</string>
+    <string name="free_chats">Free chats</string>
+    <string name="free_chats_hint">DeepSeek, Qwen and the other official chats, no keys</string>
+    <string name="free_chats_intro">The official free chats open in their own page, in a tab over GUZZOBOT, with your account if they ask for one: no keys. If you write your question here, tapping a chat copies it: just paste it.</string>
+    <string name="free_chats_question">Your question (optional)</string>
+    <string name="free_chats_copied">Question copied: paste it in the chat</string>
+    <string name="free_chats_note">What you write goes only to that service, under its rules. Answers stay in its page and do not enter GUZZOBOT conversations.</string>
 </resources>

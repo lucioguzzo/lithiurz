@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Schedule
@@ -86,6 +87,7 @@ fun ChatDrawer(
     onOpenWorkspace: () -> Unit,
     onOpenTasks: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenFreeChats: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf<Long?>(null) }
@@ -151,6 +153,11 @@ fun ChatDrawer(
                         icon = Icons.Outlined.Schedule,
                         label = stringResource(R.string.tasks),
                         onClick = onOpenTasks,
+                    )
+                    DrawerRow(
+                        icon = Icons.Outlined.Forum,
+                        label = stringResource(R.string.free_chats),
+                        onClick = onOpenFreeChats,
                     )
 
                     HorizontalDivider(

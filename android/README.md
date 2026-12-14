@@ -56,7 +56,10 @@ lancio ci sono tre schermate per smontarlo, e **ognuna si salta**.
 
 1. **Cos'è** — che l'app parla direttamente col modello che scegli tu, che le
    conversazioni restano sul telefono, e che si può partire gratis.
-2. **Partire gratis con Gemini** — il pulsante apre la pagina della chiave nel
+2. **Partire gratis** — in cima c'è **«Accedi con OpenRouter»**: un tocco, si
+   entra (o ci si iscrive) su OpenRouter dal browser e la chiave arriva
+   all'app da sola, senza copiare niente (vedi sotto). Sotto resta la strada
+   di Gemini: il pulsante apre la pagina della chiave nel
    browser del telefono, dove **l'account Google è già connesso**: nessun
    accesso da rifare. Si tocca *Crea chiave API*, si copia, si torna. Al
    ritorno l'app **guarda gli appunti** e, se trovano qualcosa con la forma di
@@ -92,6 +95,50 @@ pagina, capire cosa premere, trascrivere quaranta caratteri — è tolto.
 
 ## Partire gratis
 
+### Accedi con OpenRouter: un tocco, nessuna chiave da copiare
+
+È la via più rapida, in cima ai *Modelli gratuiti* e al primo avvio.
+OpenRouter offre alle app un accesso
+[OAuth con PKCE](https://openrouter.ai/docs/use-cases/oauth-pkce):
+
+1. si tocca **«Accedi con OpenRouter»** e si apre il browser;
+2. si entra nel proprio account OpenRouter, o lo si crea, e si conferma;
+3. OpenRouter rimanda il browser a `http://localhost:<porta>/callback` — la
+   strada che documenta («Localhost callbacks are supported on any port») —
+   dove GUZZOBOT ascolta **solo sull'interfaccia di loopback**, quindi dalla
+   rete non lo vede nessuno. Il codice si scambia con una chiave dell'utente
+   e la pagina offre «Torna a GUZZOBOT».
+
+Mentre l'utente è nel browser un servizio in primo piano tiene sveglia l'app,
+altrimenti Android la congelerebbe e il ritorno resterebbe senza risposta.
+Lo stato (`state`) viene verificato e il codice vale una volta, per dieci
+minuti.
+
+Il modello scelto è **`openrouter/free`**, il router gratuito di OpenRouter:
+prende da sé un modello gratuito disponibile e segue il catalogo quando i
+gratuiti cambiano. Oggi sono tutti modelli che usano gli strumenti — Nemotron 3
+Ultra di NVIDIA, Gemma 4 di Google, Muse Ember di Meta — quindi funzionano
+**anche la modalità agente e i connettori**. La quota è **dell'utente**,
+50 richieste al giorno e 20 al minuto, e a chi distribuisce l'app non costa
+niente. DeepSeek e Qwen su OpenRouter oggi si pagano: restano nell'elenco per
+chi aggiunge credito.
+
+### Chat gratuite
+
+Dal menu laterale, o da *Modelli gratuiti*, **«Chat gratuite»** apre le chat
+ufficiali — DeepSeek, Qwen Chat, Kimi, Z.ai, Le Chat, ChatGPT, Gemini, Copilot —
+in una scheda del browser sopra l'app (Custom Tabs): è il browser
+dell'utente, quindi chi è già entrato con il suo account non deve rientrare.
+Se si scrive la domanda nella schermata, toccando una chat viene copiata
+negli appunti.
+
+GUZZOBOT **non** parla con quelle chat al posto dell'utente: farlo vorrebbe
+dire fingersi il loro sito e aggirarne le protezioni e i termini, si
+romperebbe a ogni loro aggiornamento e metterebbe a rischio gli account. Le
+risposte quindi restano nella loro pagina.
+
+### Le chiavi gratuite
+
 *Impostazioni › Modelli gratuiti* esiste perché l'app senza una chiave non
 parla con niente, e questo è un muro brutto al primo avvio.
 
@@ -106,7 +153,7 @@ Nessuna carta di credito, in nessuno dei casi.
 |---|---|---|
 | **Google AI Studio (Gemini)** | I modelli Flash in chat, **gratis** e senza carta; l'unico gratuito che **vede** le immagini. **Generarle no.** Sul piano gratuito i dati sono usati per migliorare i prodotti Google | [listino Gemini](https://ai.google.dev/gemini-api/docs/pricing) |
 | **Groq** | Piano gratuito senza carta, trascrizione audio inclusa. I limiti non sono pubblicati: stanno nella console | [FAQ fatturazione Groq](https://console.groq.com/docs/billing-faqs) |
-| **OpenRouter** | I modelli col suffisso `:free` — 20 richieste al minuto, 50 al giorno | [limiti OpenRouter](https://openrouter.ai/docs/api-reference/limits) |
+| **OpenRouter** | I modelli col suffisso `:free` e il router `openrouter/free` — 20 richieste al minuto, 50 al giorno. Si collega anche con «Accedi con OpenRouter», senza copiare la chiave | [limiti OpenRouter](https://openrouter.ai/docs/api-reference/limits) |
 | **Z.ai (GLM)** | **Solo** GLM-4.7-Flash, GLM-4.5-Flash e GLM-4.6V-Flash. GLM-5.3-Flash si paga, nonostante il nome | [listino Z.ai](https://docs.z.ai/guides/overview/pricing) |
 | **Mistral** | Piano «Free» attivo di default, senza carta. I limiti stanno nel pannello | [attivazione Studio](https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key) |
 | **Pollinations** | **Immagini senza alcuna chiave**: una alla volta, 45 secondi d'attesa, col logo, a un indirizzo pubblico | [documentazione API](https://github.com/pollinations/pollinations/blob/master/APIDOCS.md) |

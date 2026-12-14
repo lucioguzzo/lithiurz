@@ -22,6 +22,8 @@ import com.lucio.guzzobot.data.mcp.McpUnauthorized
 import com.lucio.guzzobot.data.mcp.OAuthConfig
 import com.lucio.guzzobot.data.mcp.OAuthDiscovery
 import com.lucio.guzzobot.data.mcp.Pkce
+import com.lucio.guzzobot.data.auth.LoopbackCallback
+import com.lucio.guzzobot.data.auth.OpenRouterLogin
 import com.lucio.guzzobot.data.mcp.McpClient
 import com.lucio.guzzobot.data.mcp.McpServer
 import com.lucio.guzzobot.data.files.TextExtractor
@@ -94,6 +96,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -185,6 +188,7 @@ class ChatViewModel(
     private val mcpClient: McpClient,
     private val mcpOAuth: McpOAuth,
     private val web: WebAccess = WebAccess(json),
+    private val openRouterAuth: OpenRouterLogin = OpenRouterLogin(json),
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> =
@@ -2292,6 +2296,102 @@ class ChatViewModel(
      * gratuito e si fa dire da /models quali esistono davvero: i nomi scritti
      * nell'app sono soltanto un punto di partenza.
      */
+    // --- accesso con OpenRouter --------------------------------------------
+
+    /** A che punto è «Accedi con OpenRouter». */
+    sealed interface OpenRouterLoginState {
+        data object Idle : OpenRouterLoginState
+        data object Waiting : OpenRouterLoginState
+        data object Connected : OpenRouterLoginState
+        data class Failed(val message: String) : OpenRouterLoginState
+    }
+
+    private val _openRouterLogin = MutableStateFlow<OpenRouterLoginState>(OpenRouterLoginState.Idle)
+    val openRouterLogin: StateFlow<OpenRouterLoginState> = _openRouterLogin
+    private var openRouterJob: Job? = null
+
+    /**
+     * Un tocco: si apre la pagina di OpenRouter, l'utente entra e conferma, e la
+     * chiave torna da sola su un indirizzo locale del telefono. Niente da copiare.
+     */
+    fun loginOpenRouter() {
+        openRouterJob?.cancel()
+        openRouterJob = viewModelScope.launch {
+            _openRouterLogin.value = OpenRouterLoginState.Waiting
+            // Mentre l'utente è nel browser l'app va in secondo piano, e Android
+            // la congelerebbe: il servizio in primo piano la tiene sveglia
+            // abbastanza da ricevere il ritorno.
+            WorkspaceService.start(context, context.getString(com.lucio.guzzobot.R.string.openrouter_waiting))
+            val outcome = runCatching {
+                LoopbackCallback.open().use { callback ->
+                    val verifier = Pkce.verifier()
+                    val state = Pkce.state()
+                    _openUrl.emit(openRouterAuth.authorizeUrl(callback.url, Pkce.challenge(verifier), state))
+                    val page = LoopbackCallback.page(
+                        title = context.getString(com.lucio.guzzobot.R.string.openrouter_page_title),
+                        message = context.getString(com.lucio.guzzobot.R.string.openrouter_page_body),
+                        button = context.getString(com.lucio.guzzobot.R.string.openrouter_page_back),
+                    )
+                    val params = callback.await(LOGIN_TIMEOUT, page)
+                    val code = params["code"]?.takeIf { params["state"] == state && it.isNotBlank() }
+                        ?: throw java.io.IOException(
+                            context.getString(com.lucio.guzzobot.R.string.openrouter_cancelled),
+                        )
+                    openRouterAuth.exchange(code, verifier)
+                }
+            }
+            if (streamJob?.isActive != true && agentJob?.isActive != true) WorkspaceService.stop(context)
+            outcome.onSuccess { key ->
+                connectOpenRouter(key)
+                _openRouterLogin.value = OpenRouterLoginState.Connected
+            }.onFailure { error ->
+                if (error is kotlinx.coroutines.CancellationException && error !is TimeoutCancellationException) {
+                    _openRouterLogin.value = OpenRouterLoginState.Idle
+                    throw error
+                }
+                val message = if (error is TimeoutCancellationException) {
+                    context.getString(com.lucio.guzzobot.R.string.openrouter_timeout)
+                } else {
+                    error.message ?: context.getString(com.lucio.guzzobot.R.string.openrouter_failed)
+                }
+                _openRouterLogin.value = OpenRouterLoginState.Failed(message)
+                notice(message)
+            }
+        }
+    }
+
+    /** L'utente ha cambiato idea mentre il browser era aperto. */
+    fun cancelOpenRouterLogin() {
+        openRouterJob?.cancel()
+        openRouterJob = null
+        _openRouterLogin.value = OpenRouterLoginState.Idle
+        if (streamJob?.isActive != true && agentJob?.isActive != true) WorkspaceService.stop(context)
+    }
+
+    /** Vero se c'è già una chiave OpenRouter. */
+    fun hasOpenRouterKey(): Boolean = secretStore.apiKey(OPENROUTER).isNotBlank()
+
+    /**
+     * Salva la chiave e sceglie il router gratuito di OpenRouter: prende da sé
+     * un modello gratuito disponibile, che sa usare gli strumenti, e segue il
+     * catalogo quando i gratuiti cambiano.
+     */
+    private suspend fun connectOpenRouter(key: String) {
+        secretStore.setApiKey(OPENROUTER, key.trim())
+        val current = settings.value.providers
+        val catalogued = Providers.defaults.first { it.id == OPENROUTER }
+        val provider = current.firstOrNull { it.id == OPENROUTER }
+        val merged = (provider ?: catalogued).let { it.copy(models = (catalogued.models + it.models).distinct()) }
+        settingsStore.saveProviders(
+            if (provider == null) current + merged else current.map { if (it.id == OPENROUTER) merged else it },
+        )
+        if (OPENROUTER in settings.value.removedProviders) settingsStore.setProviderRemoved(OPENROUTER, false)
+        settingsStore.setActiveModel(OPENROUTER, Providers.OPENROUTER_FREE_ROUTER)
+        settingsStore.acceptFreeDisclaimer()
+        fillEmptyRoles(OPENROUTER)
+        notice(context.getString(com.lucio.guzzobot.R.string.openrouter_connected))
+    }
+
     fun activateFreeProvider(providerId: String, key: String) = viewModelScope.launch {
         val provider = settings.value.providers.firstOrNull { it.id == providerId }
             ?: return@launch
@@ -2396,6 +2496,11 @@ class ChatViewModel(
     }
 
     companion object {
+        private const val OPENROUTER = "openrouter"
+
+        /** Quanto aspettare che l'utente finisca l'accesso a OpenRouter nel browser. */
+        private const val LOGIN_TIMEOUT = 10 * 60 * 1000L
+
         /** Oltre questo numero di giri di strumenti ci fermiamo da soli. */
         private const val MAX_TOOL_ROUNDS = 8
 

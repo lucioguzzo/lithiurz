@@ -218,7 +218,7 @@
     <string name="free_start">Nessuna chiave configurata. Si può partire gratis.</string>
     <string name="onboarding_welcome">GUZZOBOT non ha server propri: parla direttamente col modello che scegli tu, e le conversazioni restano sul telefono. Per questo serve un modello — e si può partire gratis, in un paio di minuti.</string>
     <string name="onboarding_start">Cominciamo</string>
-    <string name="onboarding_key_title">Partire gratis con Gemini</string>
+    <string name="onboarding_key_title">Partire gratis</string>
     <string name="onboarding_key_why">Gemini di Google è il piano gratuito migliore: nessuna carta di credito, e fra i gratuiti è l\'unico che sa anche leggere le immagini. Serve una chiave, e nessuna app può ottenerla al posto tuo: Google non lo permette, e darle l\'accesso al tuo account non servirebbe a niente. Ma il grosso lo facciamo noi.</string>
     <string name="onboarding_open_studio">Apri la pagina della chiave</string>
     <string name="onboarding_step_1">Sul telefono sei già dentro col tuo account Google: non devi rifare l\'accesso.</string>
@@ -342,4 +342,23 @@
     <string name="web_privacy">Le parole cercate vanno a Firecrawl (o al motore della tua chiave) e, se serve, a Wikipedia. Le pagine si aprono dal telefono, senza passare da altri servizi. Gli indirizzi della rete di casa non si aprono mai.</string>
     <string name="web_test">Prova una ricerca</string>
     <string name="web_testing">Cerco…</string>
+    <string name="openrouter_title">Il più rapido: accedi con OpenRouter</string>
+    <string name="openrouter_detail">Gratis e senza carta. Entri nel tuo account OpenRouter, o lo crei, e la chiave arriva da sola: niente da copiare. 50 messaggi al giorno con modelli gratuiti che sanno usare gli strumenti, anche in modalità agente.</string>
+    <string name="openrouter_login">Accedi con OpenRouter</string>
+    <string name="openrouter_waiting">Aspetto l\'accesso a OpenRouter…</string>
+    <string name="openrouter_waiting_hint">Completa l\'accesso nel browser, poi torna qui.</string>
+    <string name="openrouter_page_title">Quasi fatto</string>
+    <string name="openrouter_page_body">Torna a GUZZOBOT: il collegamento si completa da solo.</string>
+    <string name="openrouter_page_back">Torna a GUZZOBOT</string>
+    <string name="openrouter_cancelled">Accesso a OpenRouter annullato</string>
+    <string name="openrouter_timeout">L\'accesso a OpenRouter non è arrivato in tempo: riprova</string>
+    <string name="openrouter_failed">Accesso a OpenRouter non riuscito</string>
+    <string name="openrouter_connected">OpenRouter collegato: modelli gratuiti pronti</string>
+    <string name="onboarding_or_google">Oppure con una chiave di Google AI Studio</string>
+    <string name="free_chats">Chat gratuite</string>
+    <string name="free_chats_hint">DeepSeek, Qwen e le altre chat ufficiali, senza chiavi</string>
+    <string name="free_chats_intro">Le chat ufficiali gratuite si aprono nella loro pagina, in una scheda sopra GUZZOBOT, con il tuo account se lo chiedono: nessuna chiave. Se scrivi qui la domanda, toccando una chat viene copiata: la incolli e basta.</string>
+    <string name="free_chats_question">La tua domanda (facoltativa)</string>
+    <string name="free_chats_copied">Domanda copiata: incollala nella chat</string>
+    <string name="free_chats_note">Quello che scrivi va solo a quel servizio, con le sue regole. Le risposte restano nella sua pagina e non entrano nelle conversazioni di GUZZOBOT.</string>
 </resources>

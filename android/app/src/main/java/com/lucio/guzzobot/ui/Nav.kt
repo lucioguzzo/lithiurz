@@ -21,6 +21,7 @@ import com.lucio.guzzobot.ui.settings.CodeScreen
 import com.lucio.guzzobot.ui.settings.ConnectorsScreen
 import com.lucio.guzzobot.ui.settings.CatalogScreen
 import com.lucio.guzzobot.ui.voice.VoiceScreen
+import com.lucio.guzzobot.ui.settings.FreeChatsScreen
 import com.lucio.guzzobot.ui.settings.FreeScreen
 import com.lucio.guzzobot.ui.settings.SkillsScreen
 import com.lucio.guzzobot.ui.settings.PrivacyScreen
@@ -43,6 +44,7 @@ object Routes {
     const val SKILLS = "skills"
     const val VOICE = "voice"
     const val WEB = "web"
+    const val FREE_CHATS = "free_chats"
 }
 
 @Composable
@@ -88,6 +90,7 @@ fun GuzzoBotNavHost(
                 onOpenFree = { navController.navigate(Routes.FREE) },
                 onOpenSkills = { navController.navigate(Routes.SKILLS) },
                 onOpenVoice = { navController.navigate(Routes.VOICE) },
+                onOpenFreeChats = { navController.navigate(Routes.FREE_CHATS) },
             )
         }
         composable(Routes.SETTINGS) {
@@ -131,7 +134,11 @@ fun GuzzoBotNavHost(
                 onOpenProvider = { providerId ->
                     navController.navigate("${Routes.PROVIDER}/$providerId")
                 },
+                onOpenFreeChats = { navController.navigate(Routes.FREE_CHATS) },
             )
+        }
+        composable(Routes.FREE_CHATS) {
+            FreeChatsScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
         }
         composable(Routes.CONNECTORS) {
             ConnectorsScreen(

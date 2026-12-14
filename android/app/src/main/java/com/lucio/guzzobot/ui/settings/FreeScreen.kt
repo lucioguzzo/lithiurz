@@ -66,6 +66,7 @@ fun FreeScreen(
     viewModel: ChatViewModel,
     onBack: () -> Unit,
     onOpenProvider: (String) -> Unit,
+    onOpenFreeChats: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -105,6 +106,40 @@ fun FreeScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 36.dp),
         ) {
+            // Prima quello che non chiede chiavi da copiare: un accesso con un
+            // tocco e le chat ufficiali gratuite.
+            OpenRouterLoginCard(
+                viewModel = viewModel,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenFreeChats)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.free_chats),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = stringResource(R.string.free_chats_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Divider()
+
             Disclaimer()
 
             providers.forEach { provider ->

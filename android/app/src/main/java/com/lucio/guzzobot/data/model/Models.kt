@@ -81,9 +81,12 @@ data class FreeTier(
      */
     val freeModels: List<String> = emptyList(),
     val notes: List<FreeNote> = emptyList(),
+    /** Modelli gratuiti che il marcatore non riconosce (il router di OpenRouter). */
+    val alsoFree: List<String> = emptyList(),
 ) {
     /** Un modello è gratuito se è nell'elenco, se porta il marcatore, o se lo è tutto. */
     fun covers(model: String): Boolean = when {
+        alsoFree.any { it.equals(model, ignoreCase = true) } -> true
         freeModels.isNotEmpty() -> freeModels.any { model.contains(it, ignoreCase = true) }
         freeMarker != null -> model.contains(freeMarker, ignoreCase = true)
         else -> true
@@ -118,6 +121,12 @@ enum class FreeNote(val warning: Boolean) {
 }
 
 object Providers {
+    /**
+     * Il router gratuito di OpenRouter: sceglie da sé un modello gratuito
+     * disponibile, quindi non si rompe quando il catalogo dei gratuiti cambia.
+     */
+    const val OPENROUTER_FREE_ROUTER = "openrouter/free"
+
     val defaults: List<Provider> = listOf(
         Provider(
             id = "deepseek",
@@ -134,12 +143,15 @@ object Providers {
             keyPattern = "sk-or-v1-[A-Za-z0-9]{32,}",
             name = "OpenRouter",
             baseUrl = "https://openrouter.ai/api/v1",
+            // In testa i gratuiti, che sanno tutti usare gli strumenti; poi
+            // DeepSeek e Qwen, che su OpenRouter si pagano.
             models = listOf(
-                "deepseek/deepseek-chat",
-                "qwen/qwen-2.5-72b-instruct",
-                "meta-llama/llama-3.3-70b-instruct",
-                "qwen/qwen2.5-vl-72b-instruct",
-                "mistralai/pixtral-large-2411",
+                OPENROUTER_FREE_ROUTER,
+                "nvidia/nemotron-3-ultra-550b-a55b:free",
+                "google/gemma-4-31b-it:free",
+                "meta/muse-ember-1.1:free",
+                "deepseek/deepseek-v4.1-flash",
+                "qwen/qwen3-235b-a22b-2507",
             ),
             keyUrl = "https://openrouter.ai/keys",
             builtIn = true,
@@ -147,6 +159,7 @@ object Providers {
                 signupUrl = "https://openrouter.ai/keys",
                 limits = "20 richieste al minuto, 50 al giorno",
                 freeMarker = ":free",
+                alsoFree = listOf(OPENROUTER_FREE_ROUTER),
                 notes = listOf(FreeNote.NO_CARD, FreeNote.PARTIAL_CATALOG),
             ),
         ),
