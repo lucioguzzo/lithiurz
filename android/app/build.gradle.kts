@@ -29,8 +29,16 @@ android {
         applicationId = "com.lucio.guzzobot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "6.8"
+        versionCode = 40
+        versionName = "6.9"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+        // -Pstandalone: una copia a parte, con dati suoi, che si installa
+        // accanto a quella normale senza toccarla. Serve a provare una
+        // versione senza rischiare chat e chiavi di quella di tutti i giorni.
+        if (project.hasProperty("standalone")) {
+            applicationId = "com.lucio.guzzobot.standalone"
+            manifestPlaceholders["appLabel"] = "GUZZOBOT bis"
+        }
     }
 
     signingConfigs {

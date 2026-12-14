@@ -19,7 +19,9 @@ class ModelRefreshWorker(
 ) : CoroutineWorker(context, parameters) {
 
     override suspend fun doWork(): Result {
-        val container = (applicationContext as GuzzoBotApp).container
+        val app = applicationContext as GuzzoBotApp
+        if (!app.ready) return Result.retry()
+        val container = app.container
         val settings = container.settingsStore.settings.first()
         runCatching { container.modelRefresher.refresh(settings) }
         return Result.success()

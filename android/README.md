@@ -885,6 +885,15 @@ kotlinx.serialization usano la reflection e qui non c'è un dispositivo su cui
 verificare lo shrinking, quindi un APK di 21 MB è preferibile a una sorpresa a
 runtime.
 
+Con `./gradlew -Pstandalone assembleRelease` esce invece **GUZZOBOT bis**
+(`com.lucio.guzzobot.standalone`): una copia con dati suoi che si installa
+accanto a quella normale senza toccarla, per provare una versione senza
+rischiare chat e chiavi.
+
+Se l'app va in crash, al lancio successivo mostra per prima cosa il rapporto,
+prima di leggere impostazioni o database: così si vede il motivo anche quando
+cadrebbe a ogni apertura. Lo stesso vale se l'avvio stesso non riesce.
+
 In alternativa, su GitHub: **Actions → Build GUZZOBOT APK → Run workflow**, poi
 scarica l'artifact `guzzobot-apk`.
 

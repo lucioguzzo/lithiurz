@@ -1,6 +1,7 @@
 package com.lucio.guzzobot
 
 import android.app.Application
+import android.content.Context
 import com.lucio.guzzobot.data.agent.AgentEngine
 import com.lucio.guzzobot.data.crash.CrashGuard
 import com.lucio.guzzobot.data.crash.CrashStore
@@ -60,13 +61,31 @@ open class GuzzoBotApp : Application() {
     /** L'ultimo crash, se c'è stato: lo si offre da condividere al lancio dopo. */
     val crashes: CrashStore by lazy { CrashStore(java.io.File(filesDir, "crash/ultimo.txt")) }
 
+    /**
+     * Falso se l'avvio non è riuscito: l'app allora mostra solo il rapporto
+     * del crash, invece di chiudersi a ogni tocco senza dire perché.
+     */
+    val ready: Boolean get() = ::container.isInitialized
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // Per primo, prima ancora dei provider che Android avvia da sé: un
+        // crash in quello che segue va annotato anche lui.
+        CrashGuard.install(crashes)
+    }
+
     override fun onCreate() {
         super.onCreate()
-        // Per primo: un crash in quello che segue va annotato anche lui.
-        CrashGuard.install(crashes)
-        // Carica i font che PDFBox usa per estrarre il testo dai PDF.
-        PDFBoxResourceLoader.init(this)
-        container = createContainer()
+        try {
+            // Carica i font che PDFBox usa per estrarre il testo dai PDF.
+            PDFBoxResourceLoader.init(this)
+            container = createContainer()
+        } catch (error: Exception) {
+            // Rilanciarlo chiuderebbe l'app prima di poter mostrare il motivo,
+            // e così a ogni apertura: meglio annotarlo e farlo vedere.
+            CrashGuard.record(crashes, error, "avvio")
+            return
+        }
         scheduleWork()
     }
 

@@ -11,10 +11,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,8 +25,7 @@ import com.lucio.guzzobot.ui.crash.CrashDialog
 import com.lucio.guzzobot.ui.onboarding.OnboardingScreen
 import com.lucio.guzzobot.ui.splash.SplashScreen
 import com.lucio.guzzobot.ui.theme.GuzzoBotTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.lucio.guzzobot.data.model.ThemeMode
 
 class MainActivity : ComponentActivity() {
 
@@ -35,6 +33,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as GuzzoBotApp
+        // Prima di tutto il resto, che è proprio ciò che potrebbe ricadere: se
+        // l'ultima volta l'app è caduta, il motivo si vede subito, anche quando
+        // cade a ogni apertura.
+        val crash = runCatching { app.crashes.read() }.getOrNull()
+        if (crash != null || !app.ready) {
+            showCrash(app, crash)
+            return
+        }
         val container = app.container
         val shared = sharedText(intent)
         val sharedFile = sharedStream(intent)
@@ -46,10 +52,6 @@ class MainActivity : ComponentActivity() {
             // rememberSaveable: una rotazione non fa ricomparire lo splash.
             var splashVisible by rememberSaveable { mutableStateOf(true) }
             var openFree by rememberSaveable { mutableStateOf(false) }
-            var crash by remember { mutableStateOf<String?>(null) }
-            LaunchedEffect(Unit) {
-                crash = withContext(Dispatchers.IO) { runCatching { app.crashes.read() }.getOrNull() }
-            }
             GuzzoBotTheme(mode = settings.themeMode) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     GuzzoBotNavHost(
@@ -79,13 +81,22 @@ class MainActivity : ComponentActivity() {
                     ) {
                         SplashScreen(onFinished = { splashVisible = false })
                     }
-                    val report = crash
-                    if (report != null && !splashVisible) {
-                        CrashDialog(report = report, onDone = {
-                            crash = null
-                            app.crashes.clear()
-                        })
-                    }
+                }
+            }
+        }
+    }
+
+    /** Solo il rapporto, senza toccare impostazioni, database o modello. */
+    private fun showCrash(app: GuzzoBotApp, report: String?) {
+        setContent {
+            GuzzoBotTheme(mode = ThemeMode.SYSTEM) {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    CrashDialog(report = report.orEmpty(), onDone = {
+                        app.crashes.clear()
+                        // Se l'avvio non è riuscito non c'è un'app da mostrare:
+                        // al prossimo tocco si riprova da capo.
+                        if (app.ready) recreate() else finishAndRemoveTask()
+                    })
                 }
             }
         }

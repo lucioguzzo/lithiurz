@@ -43,7 +43,10 @@ class AgentWorker(
 
     override suspend fun doWork(): Result {
         val taskId = inputData.getLong(KEY_TASK, -1L)
-        val container = (applicationContext as GuzzoBotApp).container
+        val app = applicationContext as GuzzoBotApp
+        // Avvio non riuscito: il motivo è già annotato, non va coperto da un altro crash.
+        if (!app.ready) return Result.retry()
+        val container = app.container
         val task = container.taskDao.task(taskId) ?: return Result.success()
         if (!task.enabled) return Result.success()
 
