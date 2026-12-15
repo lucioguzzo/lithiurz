@@ -327,4 +327,49 @@ class WebSearchTest {
         assertFalse(prompt.contains("solo Wikipedia"))
         assertTrue(WebTools.systemPrompt("Wikipedia", fullWeb = false).contains("solo Wikipedia"))
     }
+
+    @Test
+    fun `un rifiuto di Firecrawl porta il motivo scritto nella risposta`() {
+        server.enqueue(
+            MockResponse().setResponseCode(403)
+                .setBody("""{"success":false,"error":"This website is no longer supported. See https://x.dev/y"}"""),
+        )
+        try {
+            runBlocking { FirecrawlSearch("", json, baseUrl = base).search("amazon", 5, null, false) }
+            fail()
+        } catch (error: SearchException) {
+            assertEquals(403, error.code)
+            assertTrue(error.message!!, error.message!!.contains("errore 403: This website is no longer supported."))
+            assertFalse(error.message!!, error.message!!.contains("https://"))
+        }
+    }
+
+    @Test
+    fun `senza chiave si aspetta quanto dice Firecrawl, non dieci minuti`() = runBlocking {
+        var clock = 0L
+        val runner = WebRunner(
+            engines = listOf(FirecrawlSearch("", json, baseUrl = base), WikipediaSearch("it", json, base.trimEnd('/'))),
+            page = WebPage(allowPrivate = true),
+            json = json,
+            pauses = EnginePauses { clock },
+        )
+        val wiki = """{"query":{"search":[{"title":"Roma","snippet":"capitale"}]}}"""
+        server.enqueue(
+            MockResponse().setResponseCode(429).setHeader("Retry-After", "16552").setBody(
+                """{"success":false,"error":"You've hit Firecrawl's keyless free tier rate limit. To continue now, create a free API key at https://firecrawl.dev/k/abc","reason":"credits","retry_after_seconds":16552}""",
+            ),
+        )
+        server.enqueue(ok(wiki))
+        val first = runner.execute(ToolCall("1", WebTools.SEARCH, """{"query":"roma"}"""))
+        assertTrue(first, first.contains("tra circa 5 ore"))
+
+        // Dopo un'ora Firecrawl è ancora in pausa: si va dritti su Wikipedia.
+        clock += 60 * 60 * 1000L
+        server.enqueue(ok(wiki))
+        runner.execute(ToolCall("2", WebTools.SEARCH, """{"query":"roma"}"""))
+        assertEquals(3, server.requestCount)
+        server.takeRequest()
+        server.takeRequest()
+        assertFalse(server.takeRequest().path!!.startsWith("/v2/search"))
+    }
 }

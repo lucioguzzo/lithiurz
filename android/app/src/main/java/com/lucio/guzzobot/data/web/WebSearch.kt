@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -48,7 +49,32 @@ interface SearchEngine {
     suspend fun search(query: String, max: Int, recency: Recency?, news: Boolean): List<SearchHit>
 }
 
-class SearchException(message: String, val code: Int = 0) : IOException(message)
+class SearchException(
+    message: String,
+    val code: Int = 0,
+    /** Quanto il servizio chiede di aspettare prima di riprovare, se lo dice. */
+    val retryAfterMillis: Long? = null,
+) : IOException(message)
+
+/**
+ * Il motivo che il servizio scrive nel corpo dell'errore («error» o
+ * «message»): la prima frase, senza link. Senza, all'utente e al modello
+ * arriverebbe solo un numero.
+ */
+internal fun errorReason(body: String, json: Json): String? = runCatching {
+    val obj = json.parseToJsonElement(body).jsonObject
+    val text = (obj.string("error") ?: obj.string("message") ?: obj.string("detail")) ?: return null
+    text.lineSequence().first().substringBefore(" To continue").trim()
+        .replace(Regex("https?://\\S+"), "").trim().take(200).ifBlank { null }
+}.getOrNull()
+
+/** I secondi di attesa dal corpo («retry_after_seconds») o dall'intestazione Retry-After. */
+internal fun retryAfter(body: String, header: String?, json: Json): Long? {
+    val seconds = runCatching {
+        json.parseToJsonElement(body).jsonObject["retry_after_seconds"]?.jsonPrimitive?.content?.toLongOrNull()
+    }.getOrNull() ?: header?.trim()?.toLongOrNull()
+    return seconds?.takeIf { it > 0 }?.times(1000)
+}
 
 internal val searchClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
@@ -281,16 +307,21 @@ class FirecrawlSearch(
             client.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
+                    val wait = retryAfter(text, response.header("Retry-After"), json)
+                    val reason = errorReason(text, json)
                     throw SearchException(
                         when {
                             response.code == 401 -> "La chiave Firecrawl non è valida"
                             response.code == 429 && keyless ->
-                                "Firecrawl senza chiave ha finito le ricerche di oggi per questa rete"
+                                "Firecrawl senza chiave ha finito le ricerche di oggi per questa rete" +
+                                    (wait?.let { " (torna disponibile tra circa ${hours(it)})" } ?: "")
                             response.code == 402 -> "I crediti Firecrawl del mese sono finiti"
                             response.code == 429 -> "Firecrawl chiede di rallentare"
-                            else -> "Firecrawl ha risposto con l'errore ${response.code}"
+                            else -> "Firecrawl ha risposto con l'errore ${response.code}" +
+                                (reason?.let { ": $it" } ?: "")
                         },
                         response.code,
+                        wait,
                     )
                 }
                 val data = json.parseToJsonElement(text).jsonObject["data"]
@@ -312,6 +343,11 @@ class FirecrawlSearch(
                 }.distinctBy { it.url }.take(max)
             }
         }
+}
+
+private fun hours(millis: Long): String {
+    val minutes = (millis / 60_000).coerceAtLeast(1)
+    return if (minutes < 90) "$minutes minuti" else "${(minutes + 30) / 60} ore"
 }
 
 /**

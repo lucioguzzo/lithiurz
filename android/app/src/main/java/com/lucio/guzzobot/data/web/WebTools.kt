@@ -234,10 +234,15 @@ class WebRunner(
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 last = error
                 failures += "${engine.label} non ha risposto (${error.message})"
-                (error as? SearchException)?.code?.let { code ->
+                (error as? SearchException)?.let { failure ->
+                    val code = failure.code
+                    // Se il servizio dice quando riprovare, vale quello: con
+                    // Firecrawl senza chiave sono ore, non dieci minuti.
+                    val asked = failure.retryAfterMillis?.coerceIn(MIN_PAUSE, MAX_PAUSE)
                     when {
-                        quotaError(code) -> pauses.pause(engine.id, if (code == 429) QUICK_PAUSE else LONG_PAUSE)
-                        code == 401 || code == 403 -> pauses.pause(engine.id, LONG_PAUSE)
+                        quotaError(code) ->
+                            pauses.pause(engine.id, asked ?: if (code == 429) QUICK_PAUSE else LONG_PAUSE)
+                        code == 401 || code == 403 -> pauses.pause(engine.id, asked ?: LONG_PAUSE)
                     }
                 }
             }
@@ -249,6 +254,8 @@ class WebRunner(
         const val MAX_RESULTS = 6
         const val QUICK_PAUSE = 10 * 60 * 1000L
         const val LONG_PAUSE = 6 * 60 * 60 * 1000L
+        const val MIN_PAUSE = 60 * 1000L
+        const val MAX_PAUSE = 24 * 60 * 60 * 1000L
     }
 }
 
