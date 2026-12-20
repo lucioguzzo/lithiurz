@@ -422,6 +422,10 @@ data class AppSettings(
     val autoVerify: Boolean = false,
     /** Il modello che controlla le risposte; null = uno diverso da quello in chat. */
     val verifierRef: ModelRef? = null,
+    /** Il modello che guarda lo schermo nella guida; null = il primo che vede le immagini. */
+    val guideRef: ModelRef? = null,
+    /** Dopo che l'utente ha toccato quello che gli è stato indicato, la guida va avanti da sola. */
+    val guideAutoNext: Boolean = true,
 ) {
     val activeProvider: Provider?
         get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()

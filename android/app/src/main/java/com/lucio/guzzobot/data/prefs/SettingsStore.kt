@@ -73,6 +73,8 @@ class SettingsStore(context: Context, private val json: Json) {
         val council = stringPreferencesKey("council")
         val autoVerify = booleanPreferencesKey("auto_verify")
         val verifierRef = stringPreferencesKey("verifier_ref")
+        val guideRef = stringPreferencesKey("guide_ref")
+        val guideAutoNext = booleanPreferencesKey("guide_auto_next")
     }
 
     /** deepseek-chat e deepseek-reasoner sono stati ritirati dal provider. */
@@ -157,6 +159,8 @@ class SettingsStore(context: Context, private val json: Json) {
                 ?: CouncilConfig(),
             autoVerify = prefs[Keys.autoVerify] ?: false,
             verifierRef = ref(prefs[Keys.verifierRef]),
+            guideRef = ref(prefs[Keys.guideRef]),
+            guideAutoNext = prefs[Keys.guideAutoNext] ?: true,
         )
     }
 
@@ -171,6 +175,10 @@ class SettingsStore(context: Context, private val json: Json) {
     suspend fun setAutoVerify(value: Boolean) = store.edit { it[Keys.autoVerify] = value }
 
     suspend fun setVerifierRef(value: ModelRef?) = setRef(Keys.verifierRef, value)
+
+    suspend fun setGuideRef(value: ModelRef?) = setRef(Keys.guideRef, value)
+
+    suspend fun setGuideAutoNext(value: Boolean) = store.edit { it[Keys.guideAutoNext] = value }
 
     suspend fun setActiveModel(providerId: String, model: String) = store.edit {
         it[Keys.activeProvider] = providerId

@@ -66,6 +66,7 @@ import com.lucio.guzzobot.data.model.ImageApi
 import com.lucio.guzzobot.data.model.Identity
 import com.lucio.guzzobot.data.model.KeyDetector
 import com.lucio.guzzobot.data.skills.AgentGift
+import com.lucio.guzzobot.data.guide.GuideSeats
 import com.lucio.guzzobot.data.model.ModelCatalog
 import com.lucio.guzzobot.data.model.ProviderCatalog
 import com.lucio.guzzobot.data.model.Providers
@@ -2811,6 +2812,27 @@ class ChatViewModel(
     fun setAutoVerify(value: Boolean) = viewModelScope.launch { settingsStore.setAutoVerify(value) }
 
     fun setVerifierRef(ref: ModelRef?) = viewModelScope.launch { settingsStore.setVerifierRef(ref) }
+
+    // --- guida sullo schermo ---------------------------------------------------
+
+    /** I modelli configurati che vedono le immagini: quelli che possono guardare lo schermo. */
+    fun guideCandidates(): List<ModelRef> = GuideSeats.candidates(settings.value, ::isReady)
+
+    /** Quello che guarderà davvero, scelto o dedotto. */
+    fun guideModel(): ModelRef? = GuideSeats.pick(settings.value, ::isReady)
+
+    fun providerLabel(providerId: String): String =
+        settings.value.providers.firstOrNull { it.id == providerId }?.name ?: providerId
+
+    fun setGuideRef(ref: ModelRef?) = viewModelScope.launch { settingsStore.setGuideRef(ref) }
+
+    fun setGuideAutoNext(value: Boolean) = viewModelScope.launch { settingsStore.setGuideAutoNext(value) }
+
+    /** Una domanda tipica: uno screenshot (circa 1500 token), la storia breve e una risposta corta. */
+    fun guideCost(ref: ModelRef): Double? {
+        val provider = settings.value.providers.firstOrNull { it.id == ref.providerId } ?: return null
+        return ledger.prices.estimate(provider.baseUrl, ref.model, 2_200, 180)
+    }
 
     /** Chi controlla: quello scelto, o un modello diverso da chi ha risposto. */
     private fun verifierSeat(current: AppSettings, answeredBy: String?): Seat? {

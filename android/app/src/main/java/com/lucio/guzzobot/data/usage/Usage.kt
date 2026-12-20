@@ -11,6 +11,7 @@ enum class UsageKind(val label: String) {
     COUNCIL("Consiglio"),
     VERIFY("Verifica"),
     AGENT("Agente"),
+    GUIDE("Guida schermo"),
     OTHER("Altro"),
 }
 

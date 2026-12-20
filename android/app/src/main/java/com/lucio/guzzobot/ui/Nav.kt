@@ -45,6 +45,7 @@ object Routes {
     const val VOICE = "voice"
     const val WEB = "web"
     const val FREE_CHATS = "free_chats"
+    const val GUIDE = "guide"
 }
 
 @Composable
@@ -91,7 +92,11 @@ fun GuzzoBotNavHost(
                 onOpenSkills = { navController.navigate(Routes.SKILLS) },
                 onOpenVoice = { navController.navigate(Routes.VOICE) },
                 onOpenFreeChats = { navController.navigate(Routes.FREE_CHATS) },
+                onOpenGuide = { navController.navigate(Routes.GUIDE) },
             )
+        }
+        composable(Routes.GUIDE) {
+            com.lucio.guzzobot.ui.settings.GuideScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(

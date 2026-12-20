@@ -97,6 +97,7 @@ fun ChatScreen(
     onOpenSkills: () -> Unit,
     onOpenVoice: () -> Unit,
     onOpenFreeChats: () -> Unit = {},
+    onOpenGuide: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
@@ -335,6 +336,10 @@ fun ChatScreen(
                     onOpenVoice = {
                         scope.launch { drawerState.close() }
                         onOpenVoice()
+                    },
+                    onOpenGuide = {
+                        scope.launch { drawerState.close() }
+                        onOpenGuide()
                     },
                     activeSkill = activeSkill?.name,
                     onOpenSettings = {

@@ -1,0 +1,305 @@
+package com.lucio.guzzobot.ui.settings
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lucio.guzzobot.R
+import com.lucio.guzzobot.data.usage.Money
+import com.lucio.guzzobot.service.guide.ScreenGuideService
+import com.lucio.guzzobot.ui.chat.ChatViewModel
+import com.lucio.guzzobot.ui.components.GBotMark
+
+/**
+ * Dove si accende la guida sullo schermo: cosa fa, cosa vede, chi paga, e i
+ * tre consensi che Android chiede (sovrapposizione, microfono, schermo).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val running by ScreenGuideService.isRunning.collectAsStateWithLifecycle()
+    var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var micOk by remember { mutableStateOf(micGranted(context)) }
+
+    // Al ritorno dalle impostazioni di sistema si rilegge cosa è stato concesso.
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                overlayOk = Settings.canDrawOverlays(context)
+                micOk = micGranted(context)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micOk = it }
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val askScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            ScreenGuideService.start(context, result.resultCode, data)
+            // Si torna alla schermata di prima: la guida serve sopra le altre app.
+            context.activity()?.moveTaskToBack(true)
+        } else {
+            Toast.makeText(context, R.string.guide_denied, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val candidates = remember(settings) { viewModel.guideCandidates() }
+    val chosen = remember(settings) { viewModel.guideModel() }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
+                    }
+                },
+                title = { Text(stringResource(R.string.guide_title), style = MaterialTheme.typography.titleMedium) },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 36.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                GBotMark(size = 88.dp)
+                Text(
+                    text = stringResource(R.string.guide_intro),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 14.dp),
+                )
+            }
+            listOf(R.string.guide_how_1, R.string.guide_how_2, R.string.guide_how_3).forEachIndexed { i, res ->
+                Text(
+                    text = "${i + 1}.  " + stringResource(res),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = if (i == 0) 18.dp else 8.dp),
+                )
+            }
+
+            Text(
+                text = stringResource(R.string.guide_perm_overlay),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 24.dp),
+            )
+            PermissionLine(
+                why = stringResource(R.string.guide_perm_overlay_why),
+                granted = overlayOk,
+                onGrant = {
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)),
+                    )
+                },
+            )
+            Text(
+                text = stringResource(R.string.guide_perm_mic),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 14.dp),
+            )
+            PermissionLine(
+                why = stringResource(R.string.guide_perm_mic_why),
+                granted = micOk,
+                onGrant = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
+            )
+
+            Text(
+                text = stringResource(R.string.guide_model),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 24.dp),
+            )
+            if (candidates.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.guide_model_none),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            candidates.forEach { ref ->
+                val cost = remember(ref) { viewModel.guideCost(ref) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.setGuideRef(ref) }
+                        .padding(vertical = 2.dp),
+                ) {
+                    RadioButton(selected = ref == chosen, onClick = { viewModel.setGuideRef(ref) })
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(ref.model, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = viewModel.providerLabel(ref.providerId) + " · " +
+                                stringResource(R.string.guide_model_cost, Money.format(cost)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 18.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.guide_auto_next), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = stringResource(R.string.guide_auto_next_why),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = settings.guideAutoNext, onCheckedChange = { viewModel.setGuideAutoNext(it) })
+            }
+
+            if (running) {
+                Text(
+                    text = stringResource(R.string.guide_is_running),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+                OutlinedButton(
+                    onClick = { ScreenGuideService.stop(context) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                ) { Text(stringResource(R.string.guide_stop_now)) }
+            } else {
+                Button(
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        askScreen.launch(manager.createScreenCaptureIntent())
+                    },
+                    enabled = overlayOk && chosen != null,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 24.dp),
+                ) { Text(stringResource(R.string.guide_start)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionLine(why: String, granted: Boolean, onGrant: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            Text(
+                text = why,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (granted) {
+                Icon(
+                    Icons.Outlined.Check,
+                    contentDescription = stringResource(R.string.guide_perm_ok),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .size(18.dp),
+                )
+            } else {
+                TextButton(onClick = onGrant) { Text(stringResource(R.string.guide_perm_grant)) }
+            }
+        }
+    }
+}
+
+private fun micGranted(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}

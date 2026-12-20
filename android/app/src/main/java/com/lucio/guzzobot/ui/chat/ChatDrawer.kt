@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
@@ -88,6 +89,7 @@ fun ChatDrawer(
     onOpenTasks: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFreeChats: () -> Unit = {},
+    onOpenGuide: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf<Long?>(null) }
@@ -131,6 +133,11 @@ fun ChatDrawer(
                         icon = Icons.Outlined.GraphicEq,
                         label = stringResource(R.string.voice_conversation),
                         onClick = onOpenVoice,
+                    )
+                    DrawerRow(
+                        icon = Icons.Outlined.TouchApp,
+                        label = stringResource(R.string.guide_title),
+                        onClick = onOpenGuide,
                     )
                     DrawerRow(
                         icon = Icons.Outlined.School,

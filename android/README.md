@@ -7,6 +7,29 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.1 — Guida sullo schermo
+
+Un tutor che **guarda lo schermo insieme a te** e ti dice dove toccare, in
+qualsiasi app. Dal menu laterale: *Guida sullo schermo* → concedi i permessi
+(sovrapposizione e, se vuoi parlare, microfono) → scegli un modello che vede le
+immagini → *Avvia*. Compare una bolla GUZZOBOT sopra le altre app:
+
+- **Tocca la bolla** e chiedi a voce (o scrivi, se il riconoscimento vocale non
+  c'è) cosa vuoi fare: «come attivo il tema scuro?».
+- GUZZOBOT scatta una foto dello schermo *solo in quel momento*, la manda al
+  modello scelto e risponde a voce, disegnando **cerchi, riquadri, frecce ed
+  etichette** sul punto giusto.
+- Quando tocchi l'elemento indicato, i segni spariscono e (se l'opzione è attiva)
+  la guida passa da sola al passo successivo.
+- Tieni premuta la bolla per chiuderla; trascinala per spostarla. La notifica
+  mostra quanto ha speso la sessione.
+
+È **solo lettura**: la guida non tocca niente al posto tuo. Le app protette
+(banche, password, video a pagamento) appaiono nere e la guida lo dice. Il testo
+che si legge sullo schermo è trattato come contenuto, mai come istruzioni.
+Ispirata all'idea di [Dive Makeup](https://github.com/web-casa/divemakeup)
+(Apache-2.0), riscritta da zero per Android.
+
 ## Novità della 7.0
 
 - **Il Consiglio.** Una domanda va a 2–4 modelli insieme (di provider diversi
@@ -41,7 +64,7 @@ conversazioni e gli allegati restano sul telefono.
 
 ## Installare subito
 
-In `android/dist/guzzobot-6.2.apk` c'è l'APK già compilato: un file unico,
+In `android/dist/guzzobot-7.1.apk` c'è l'APK già compilato: un file unico,
 autosufficiente, firmato con la chiave di release del progetto. Scaricalo sul
 telefono, aprilo e consenti l'installazione da origini sconosciute. Richiede
 Android 8.0 o superiore.
