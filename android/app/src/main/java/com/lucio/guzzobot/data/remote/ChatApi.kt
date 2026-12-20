@@ -10,6 +10,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import com.lucio.guzzobot.data.usage.Usage
+import com.lucio.guzzobot.data.usage.UsageMeter
+import com.lucio.guzzobot.data.usage.currentUsageTag
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -29,6 +32,9 @@ sealed interface StreamEvent {
 
     /** Il modello non sa usare strumenti: si è riprovato senza. */
     data object ToolsDropped : StreamEvent
+
+    /** Il conto della chiamata, arrivato a risposta finita. */
+    data class Usage(val charge: com.lucio.guzzobot.data.usage.Charge) : StreamEvent
 }
 
 /** Una chiamata a uno strumento, ricomposta dai frammenti dello streaming. */
@@ -44,6 +50,10 @@ class ApiException(message: String, val code: Int = 0) : IOException(message)
 
 /** Client per endpoint compatibili con l'API OpenAI. */
 class ChatApi(private val json: Json) {
+
+    /** Dove finiscono i conti delle chiamate: il registro delle spese. */
+    @Volatile
+    var meter: UsageMeter? = null
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -68,15 +78,21 @@ class ChatApi(private val json: Json) {
             temperature = temperature?.toDouble(),
             maxTokens = maxTokens?.takeIf { it > 0 },
             tools = tools,
+            streamOptions = StreamOptions(),
         )
+        var withUsage = true
         fun request(withTools: kotlinx.serialization.json.JsonArray?) = Request.Builder()
             .url(endpoint(baseUrl, "chat/completions"))
             .headers(headers(apiKey, accept = "text/event-stream"))
             .post(
-                json.encodeToString(payload.copy(tools = withTools)).toRequestBody(JSON_MEDIA),
+                json.encodeToString(
+                    payload.copy(tools = withTools, streamOptions = payload.streamOptions.takeIf { withUsage }),
+                ).toRequestBody(JSON_MEDIA),
             )
             .build()
 
+        val tag = currentUsageTag()
+        val promptChars = textLength(messages)
         var call = client.newCall(request(tools))
         launch(Dispatchers.IO) {
             try {
@@ -85,11 +101,21 @@ class ChatApi(private val json: Json) {
                 while (true) {
                     val retry = call.execute().use { response ->
                         if (response.isSuccessful) {
-                            stream(response, this@callbackFlow)
+                            val outcome = stream(response, this@callbackFlow)
+                            val usage = outcome.usage
+                                ?: Usage.estimate(promptChars, outcome.completionChars)
+                            meter?.let { recorder ->
+                                val charge = runCatching { recorder.record(baseUrl, model, usage, tag) }.getOrNull()
+                                if (charge != null) send(StreamEvent.Usage(charge))
+                            }
                             return@use false
                         }
                         val body = response.body?.string()
                         when {
+                            withUsage && ApiErrors.streamOptionsUnsupported(response.code, body) -> {
+                                withUsage = false
+                                true
+                            }
                             // «Riprova fra poco» lo dice il provider: non è un
                             // guasto da mostrare, è una coda da aspettare.
                             ApiErrors.transient(response.code, body) && attempts < MAX_RETRIES -> {
@@ -132,14 +158,18 @@ class ChatApi(private val json: Json) {
      * Sta in una funzione a parte perché si usa due volte: al primo tentativo
      * e, quando il modello rifiuta gli strumenti, a quello senza.
      */
+    private class Outcome(val usage: Usage?, val completionChars: Int)
+
     private suspend fun stream(
         response: okhttp3.Response,
         scope: kotlinx.coroutines.channels.ProducerScope<StreamEvent>,
-    ) {
+    ): Outcome {
                 val source = response.body?.source() ?: throw ApiException("Risposta vuota")
                 // I frammenti di una chiamata a strumento arrivano spezzati:
                 // si ricompongono per indice prima di consegnarli.
                 val pendingTools = linkedMapOf<Int, PartialToolCall>()
+                var usage: Usage? = null
+                var produced = 0
                 while (!source.exhausted()) {
                     val line = source.readUtf8Line() ?: break
                     val data = when {
@@ -153,6 +183,8 @@ class ChatApi(private val json: Json) {
                     val chunk = runCatching { json.decodeFromString<ChatChunk>(data) }.getOrNull()
                         ?: continue
                     chunk.error?.let { throw ApiException(it.message ?: "Errore del provider") }
+                    // Il conto arriva in un frammento suo, di solito senza scelte.
+                    chunk.usage?.let { usage = it.toUsage() }
                     val delta = chunk.choices.firstOrNull()?.delta ?: continue
                     // send() e non trySend(): se la UI è in ritardo i token
                     // aspettano invece di essere scartati.
@@ -160,15 +192,20 @@ class ChatApi(private val json: Json) {
                         scope.send(StreamEvent.Reasoning(it))
                     }
                     delta.content?.takeIf { it.isNotEmpty() }?.let {
+                        produced += it.length
                         scope.send(StreamEvent.Content(it))
                     }
+                    (delta.reasoningContent ?: delta.reasoning)?.let { produced += it.length }
                     delta.toolCalls?.forEach { fragment ->
                         val slot = pendingTools.getOrPut(fragment.index ?: pendingTools.size) {
                             PartialToolCall()
                         }
                         fragment.id?.let { slot.id = it }
                         fragment.function?.name?.let { slot.name = it }
-                        fragment.function?.arguments?.let { slot.arguments.append(it) }
+                        fragment.function?.arguments?.let {
+                            produced += it.length
+                            slot.arguments.append(it)
+                        }
                         fragment.extraContent?.let { slot.extra = it }
                     }
                 }
@@ -176,8 +213,28 @@ class ChatApi(private val json: Json) {
                     .filter { it.name.isNotBlank() }
                     .map { StreamEventToolCall(it) }
                 if (requested.isNotEmpty()) scope.send(StreamEvent.ToolRequests(requested))
-
+                return Outcome(usage, produced)
     }
+
+    /** I caratteri di testo di una conversazione, immagini escluse: per stimare i token. */
+    private fun textLength(messages: List<ApiMessage>): Int = messages.sumOf { message ->
+        val content = when (val value = message.content) {
+            is kotlinx.serialization.json.JsonPrimitive -> value.content.length
+            is kotlinx.serialization.json.JsonArray -> value.sumOf { part ->
+                ((part as? JsonObject)?.get("text") as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.content?.length ?: 0
+            }
+            else -> 0
+        }
+        content + message.toolCalls.orEmpty().sumOf { it.function?.arguments?.length ?: 0 } + 8
+    }
+
+    private fun ApiUsage.toUsage() = Usage(
+        promptTokens = promptTokens,
+        completionTokens = completionTokens,
+        cachedTokens = cacheHitTokens ?: promptDetails?.cachedTokens ?: 0,
+        reportedCostUsd = cost,
+    )
 
     /** Chiamata singola senza streaming: la usiamo per far descrivere le immagini. */
     suspend fun complete(
@@ -194,18 +251,31 @@ class ChatApi(private val json: Json) {
             temperature = null,
             maxTokens = maxTokens,
         )
+        val tag = currentUsageTag()
         val request = Request.Builder()
             .url(endpoint(baseUrl, "chat/completions"))
             .headers(headers(apiKey))
             .post(json.encodeToString(payload).toRequestBody(JSON_MEDIA))
             .build()
-        client.newCall(request).execute().use { response ->
-            val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw ApiException(errorMessage(response.code, body))
-            val parsed = json.decodeFromString<ChatChunk>(body)
-            val choice = parsed.choices.firstOrNull()
-            (choice?.message?.content ?: choice?.delta?.content).orEmpty().trim()
+        val (text, usage) = retrying {
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw ApiException(errorMessage(response.code, body), response.code)
+                }
+                val parsed = json.decodeFromString<ChatChunk>(body)
+                parsed.error?.let { throw ApiException(it.message ?: "Errore del provider") }
+                val choice = parsed.choices.firstOrNull()
+                val text = (choice?.message?.content ?: choice?.delta?.content).orEmpty().trim()
+                text to parsed.usage?.toUsage()
+            }
         }
+        meter?.let { recorder ->
+            runCatching {
+                recorder.record(baseUrl, model, usage ?: Usage.estimate(textLength(messages), text.length), tag)
+            }
+        }
+        text
     }
 
     /** POST multipart su /audio/transcriptions (Whisper e compatibili). */

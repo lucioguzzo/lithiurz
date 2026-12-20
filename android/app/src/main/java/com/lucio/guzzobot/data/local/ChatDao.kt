@@ -59,6 +59,12 @@ interface ChatDao {
 
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :id")
     suspend fun messageCount(id: Long): Int
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun message(id: Long): MessageEntity?
+
+    @Query("UPDATE messages SET verification = :value WHERE id = :id")
+    suspend fun setVerification(id: Long, value: String?)
 }
 
 @Dao
@@ -113,4 +119,33 @@ interface ArtifactDao {
 
     @Query("DELETE FROM artifacts")
     suspend fun deleteAll()
+}
+
+@Dao
+interface UsageDao {
+
+    @Insert
+    suspend fun insert(row: UsageEntity): Long
+
+    @Query("SELECT COALESCE(SUM(costUsd), 0) FROM usage_log WHERE at >= :from")
+    fun observeSpentSince(from: Long): Flow<Double>
+
+    @Query("SELECT COALESCE(SUM(costUsd), 0) FROM usage_log WHERE at >= :from")
+    suspend fun spentSince(from: Long): Double
+
+    @Query("SELECT COALESCE(SUM(costUsd), 0) FROM usage_log WHERE conversationId = :id")
+    fun observeConversationSpend(id: Long): Flow<Double>
+
+    @Query(
+        "SELECT vendor, model, COUNT(*) AS calls, SUM(promptTokens + completionTokens) AS tokens, " +
+            "SUM(costUsd) AS costUsd, SUM(CASE WHEN costUsd IS NULL THEN 1 ELSE 0 END) AS unknown " +
+            "FROM usage_log WHERE at >= :from GROUP BY vendor, model ORDER BY COALESCE(SUM(costUsd), 0) DESC",
+    )
+    fun observeByModel(from: Long): Flow<List<ModelSpend>>
+
+    @Query("SELECT * FROM usage_log ORDER BY at DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<UsageEntity>>
+
+    @Query("DELETE FROM usage_log")
+    suspend fun clear()
 }

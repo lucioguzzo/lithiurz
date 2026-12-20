@@ -34,8 +34,9 @@ class AttachmentConverter {
         ScheduledTaskEntity::class,
         ProjectEntity::class,
         ArtifactEntity::class,
+        UsageEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 @TypeConverters(AttachmentConverter::class)
@@ -44,6 +45,7 @@ abstract class GuzzoBotDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun projectDao(): ProjectDao
     abstract fun artifactDao(): ArtifactDao
+    abstract fun usageDao(): UsageDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -103,6 +105,24 @@ abstract class GuzzoBotDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN costUsd REAL")
+                db.execSQL("ALTER TABLE messages ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN council TEXT")
+                db.execSQL("ALTER TABLE messages ADD COLUMN verification TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS usage_log (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, at INTEGER NOT NULL, " +
+                        "vendor TEXT NOT NULL, model TEXT NOT NULL, promptTokens INTEGER NOT NULL, " +
+                        "completionTokens INTEGER NOT NULL, cachedTokens INTEGER NOT NULL, " +
+                        "costUsd REAL, estimated INTEGER NOT NULL, conversationId INTEGER, " +
+                        "kind TEXT NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_usage_log_at ON usage_log (at)")
+            }
+        }
+
         fun create(context: Context): GuzzoBotDatabase =
             Room.databaseBuilder(context, GuzzoBotDatabase::class.java, "guzzobot.db")
                 .addMigrations(
@@ -112,6 +132,7 @@ abstract class GuzzoBotDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 .fallbackToDestructiveMigration()
                 .build()

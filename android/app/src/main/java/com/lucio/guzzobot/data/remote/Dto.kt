@@ -81,12 +81,46 @@ data class ChatRequest(
     @SerialName("max_tokens") val maxTokens: Int? = null,
     /** Definizioni degli strumenti, assenti quando non c'è un'area di lavoro. */
     val tools: JsonArray? = null,
+    /**
+     * Chiede al provider di mandare, in fondo allo streaming, quanti token ha
+     * contato. È l'unico modo per sapere quanto è costata una risposta: senza,
+     * resterebbe una stima.
+     */
+    @SerialName("stream_options") val streamOptions: StreamOptions? = null,
+)
+
+@Serializable
+data class StreamOptions(
+    @SerialName("include_usage") val includeUsage: Boolean = true,
+)
+
+/**
+ * Il conto di una chiamata, come lo scrive il provider.
+ *
+ * I campi oltre ai due di base sono di chi li manda: DeepSeek separa i token
+ * letti dalla cache, OpenAI e OpenRouter li mettono nei dettagli, OpenRouter
+ * aggiunge il costo già calcolato in dollari.
+ */
+@Serializable
+data class ApiUsage(
+    @SerialName("prompt_tokens") val promptTokens: Long = 0,
+    @SerialName("completion_tokens") val completionTokens: Long = 0,
+    @SerialName("total_tokens") val totalTokens: Long = 0,
+    @SerialName("prompt_cache_hit_tokens") val cacheHitTokens: Long? = null,
+    @SerialName("prompt_tokens_details") val promptDetails: PromptDetails? = null,
+    val cost: Double? = null,
+)
+
+@Serializable
+data class PromptDetails(
+    @SerialName("cached_tokens") val cachedTokens: Long? = null,
 )
 
 @Serializable
 data class ChatChunk(
     val choices: List<ChunkChoice> = emptyList(),
     val error: ApiError? = null,
+    val usage: ApiUsage? = null,
 )
 
 @Serializable

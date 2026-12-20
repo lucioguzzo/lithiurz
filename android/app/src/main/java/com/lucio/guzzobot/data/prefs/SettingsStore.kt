@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.lucio.guzzobot.data.council.CouncilConfig
 import com.lucio.guzzobot.data.model.AppSettings
 import com.lucio.guzzobot.data.model.ModelRef
 import com.lucio.guzzobot.data.mcp.McpServer
@@ -68,6 +69,10 @@ class SettingsStore(context: Context, private val json: Json) {
         val removedProviders = stringSetPreferencesKey("removed_providers")
         val skills = stringPreferencesKey("skills")
         val removedSkills = stringSetPreferencesKey("removed_skills")
+        val monthlyBudget = floatPreferencesKey("monthly_budget")
+        val council = stringPreferencesKey("council")
+        val autoVerify = booleanPreferencesKey("auto_verify")
+        val verifierRef = stringPreferencesKey("verifier_ref")
     }
 
     /** deepseek-chat e deepseek-reasoner sono stati ritirati dal provider. */
@@ -146,10 +151,26 @@ class SettingsStore(context: Context, private val json: Json) {
             mcpServers = prefs[Keys.mcpServers]
                 ?.let { runCatching { json.decodeFromString<List<McpServer>>(it) }.getOrNull() }
                 ?: emptyList(),
+            monthlyBudget = prefs[Keys.monthlyBudget] ?: 0f,
+            council = prefs[Keys.council]
+                ?.let { runCatching { json.decodeFromString<CouncilConfig>(it) }.getOrNull() }
+                ?: CouncilConfig(),
+            autoVerify = prefs[Keys.autoVerify] ?: false,
+            verifierRef = ref(prefs[Keys.verifierRef]),
         )
     }
 
     suspend fun setTheme(mode: ThemeMode) = store.edit { it[Keys.theme] = mode.name }
+
+    suspend fun setMonthlyBudget(value: Float) = store.edit { it[Keys.monthlyBudget] = value.coerceAtLeast(0f) }
+
+    suspend fun setCouncil(config: CouncilConfig) = store.edit {
+        it[Keys.council] = json.encodeToString(config)
+    }
+
+    suspend fun setAutoVerify(value: Boolean) = store.edit { it[Keys.autoVerify] = value }
+
+    suspend fun setVerifierRef(value: ModelRef?) = setRef(Keys.verifierRef, value)
 
     suspend fun setActiveModel(providerId: String, model: String) = store.edit {
         it[Keys.activeProvider] = providerId

@@ -41,7 +41,10 @@ class AppContainer(
     val projectDao = database.projectDao()
     val artifactDao = database.artifactDao()
     val settingsStore = SettingsStore(app, json)
-    val chatApi = ChatApi(json)
+    val usageDao = database.usageDao()
+    val priceBook = com.lucio.guzzobot.data.usage.PriceBook(java.io.File(app.filesDir, "prices"), json)
+    val ledger = com.lucio.guzzobot.data.usage.UsageLedger(usageDao, priceBook)
+    val chatApi = ChatApi(json).also { it.meter = ledger }
     val attachmentStore = AttachmentStore(app)
     val audioRecorder = AudioRecorder(app)
     val audioPlayer = AudioPlayer()

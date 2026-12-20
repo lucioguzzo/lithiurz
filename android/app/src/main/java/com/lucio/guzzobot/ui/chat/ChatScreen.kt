@@ -11,6 +11,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.content.pm.PackageManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +78,7 @@ import com.lucio.guzzobot.R
 import com.lucio.guzzobot.data.local.ConversationEntity
 import com.lucio.guzzobot.data.model.AttachmentKind
 import com.lucio.guzzobot.data.model.Roles
-import com.lucio.guzzobot.ui.components.GuzzoBotLogo
+import com.lucio.guzzobot.ui.components.GBotMark
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Calendar
@@ -118,6 +119,16 @@ fun ChatScreen(
     val agentProgress by viewModel.agentProgress.collectAsStateWithLifecycle()
     val agentMode by viewModel.agentMode.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val councilMode by viewModel.councilMode.collectAsStateWithLifecycle()
+    val councilProgress by viewModel.council.collectAsStateWithLifecycle()
+    val verifying by viewModel.verifying.collectAsStateWithLifecycle()
+    val budgetAlert by viewModel.budgetAlert.collectAsStateWithLifecycle()
+    val spendToday by viewModel.spendToday.collectAsStateWithLifecycle()
+    val spendMonth by viewModel.spendMonth.collectAsStateWithLifecycle()
+    val chatSpend by viewModel.conversationSpend.collectAsStateWithLifecycle()
+    var showCostSheet by remember { mutableStateOf(false) }
+    var showCouncilSheet by remember { mutableStateOf(false) }
+    val councilSize = remember(settings.council, settings.providers, ready) { viewModel.effectiveCouncil().size }
 
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -145,6 +156,17 @@ fun ChatScreen(
 
     LaunchedEffect(Unit) {
         viewModel.notices.collect { snackbarHostState.showSnackbar(it) }
+    }
+    // Credito finito: il percorso gratuito resta lì, come ripiego.
+    LaunchedEffect(Unit) {
+        viewModel.creditExhausted.collect {
+            val result = snackbarHostState.showSnackbar(
+                message = "Credito esaurito sul provider",
+                actionLabel = "Modelli gratuiti",
+                withDismissAction = true,
+            )
+            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) onOpenFree()
+        }
     }
 
     val photoPicker = rememberLauncherForActivityResult(
@@ -206,7 +228,7 @@ fun ChatScreen(
         when {
             drawerState.isOpen -> scope.launch { drawerState.close() }
 
-            streaming != null -> viewModel.stop()
+            streaming != null || councilProgress != null -> viewModel.stop()
 
             currentId != null -> {
                 viewModel.closeConversation()
@@ -227,7 +249,8 @@ fun ChatScreen(
         }
     }
 
-    val itemCount = messages.size + if (streaming != null) 1 else 0
+    val councilHere = councilProgress?.takeIf { it.conversationId == currentId }
+    val itemCount = messages.size + if (streaming != null || councilHere != null) 1 else 0
     val nearBottom by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -347,6 +370,12 @@ fun ChatScreen(
                         )
                     },
                     actions = {
+                        CostChip(
+                            label = if (currentId != null) "chat" else "oggi",
+                            amount = if (currentId != null) chatSpend else spendToday,
+                            overBudget = settings.monthlyBudget > 0f && spendMonth >= settings.monthlyBudget,
+                            onClick = { showCostSheet = true },
+                        )
                         IconButton(onClick = viewModel::newChat) {
                             Icon(
                                 imageVector = Icons.Outlined.AddComment,
@@ -363,7 +392,7 @@ fun ChatScreen(
                     onValueChange = viewModel::setInput,
                     onSend = viewModel::send,
                     onStop = viewModel::stop,
-                    streaming = streaming != null || agentProgress != null,
+                    streaming = streaming != null || agentProgress != null || councilProgress != null,
                     ready = ready,
                     onOpenSettings = onOpenSettings,
                     pending = pending,
@@ -384,6 +413,10 @@ fun ChatScreen(
                     agentMode = agentMode,
                     onAgentModeChange = viewModel::setAgentMode,
                     agentProgress = agentProgress,
+                    councilMode = councilMode,
+                    councilSize = councilSize,
+                    onCouncilModeChange = viewModel::setCouncilMode,
+                    onOpenCouncil = { showCouncilSheet = true },
                 )
             },
         ) { padding ->
@@ -392,12 +425,14 @@ fun ChatScreen(
                     .padding(padding)
                     .fillMaxSize(),
             ) {
-                if (messages.isEmpty() && streaming == null) {
+                if (messages.isEmpty() && streaming == null && councilHere == null) {
                     EmptyState(
                         onSuggestion = viewModel::setInput,
                         // Senza nessuna chiave l'app non può parlare con niente:
                         // meglio dire da dove si parte che lasciare provare a vuoto.
-                        onStartFree = onOpenFree.takeIf { viewModel.hasNoKeys() },
+                        noKeys = viewModel.hasNoKeys(),
+                        onConnect = onOpenSettings,
+                        onStartFree = onOpenFree,
                     )
                 } else {
                     LazyColumn(
@@ -429,13 +464,26 @@ fun ChatScreen(
                                     onOpenVideo = ::openVideo,
                                 )
                             } else {
+                                val council = remember(message.council) { councilOf(message.council) }
+                                val verification = remember(message.verification) { verificationOf(message.verification) }
                                 AssistantMessage(
                                     content = message.content,
                                     reasoning = message.reasoning,
                                     isError = message.isError,
                                     showReasoning = settings.showReasoning,
                                     streaming = false,
-                                    showActions = streaming == null && message.id == messages.last().id,
+                                    showActions = streaming == null && councilHere == null && message.id == messages.last().id,
+                                    model = message.model,
+                                    tokens = message.tokens,
+                                    costUsd = message.costUsd,
+                                    council = council,
+                                    verification = verification,
+                                    verifyStep = verifying?.takeIf { it.messageId == message.id }?.step,
+                                    onVerify = { viewModel.verify(message) },
+                                    onOpenUrl = { url ->
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                    },
+                                    onHideVerification = { viewModel.clearVerification(message) },
                                     onCopy = { clipboard.setText(AnnotatedString(message.content)) },
                                     onRetry = viewModel::regenerate,
                                     attachments = message.attachments,
@@ -449,6 +497,9 @@ fun ChatScreen(
                                     speaking = speaking,
                                 )
                             }
+                        }
+                        councilHere?.let { progress ->
+                            item(key = "council") { CouncilProgressView(progress) }
                         }
                         streaming?.let { current ->
                             item(key = "streaming") {
@@ -586,6 +637,16 @@ fun ChatScreen(
         )
     }
 
+    if (showCostSheet) CostSheet(viewModel = viewModel, onDismiss = { showCostSheet = false })
+    if (showCouncilSheet) CouncilSheet(viewModel = viewModel, onDismiss = { showCouncilSheet = false })
+    budgetAlert?.let { alert ->
+        BudgetDialog(
+            alert = alert,
+            onProceed = { viewModel.resolveBudget(true) },
+            onCancel = { viewModel.resolveBudget(false) },
+        )
+    }
+
     renaming?.let { conversation ->
         RenameDialog(
             initial = conversation.title,
@@ -626,7 +687,12 @@ private fun ModelChip(model: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState(onSuggestion: (String) -> Unit, onStartFree: (() -> Unit)? = null) {
+private fun EmptyState(
+    onSuggestion: (String) -> Unit,
+    noKeys: Boolean,
+    onConnect: () -> Unit,
+    onStartFree: () -> Unit,
+) {
     val greeting = remember {
         when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
             in 5..12 -> R.string.greeting_morning
@@ -648,7 +714,7 @@ private fun EmptyState(onSuggestion: (String) -> Unit, onStartFree: (() -> Unit)
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        GuzzoBotLogo(size = 76.dp)
+        GBotMark(size = 84.dp)
         Text(
             text = stringResource(greeting),
             style = MaterialTheme.typography.displaySmall,
@@ -661,27 +727,45 @@ private fun EmptyState(onSuggestion: (String) -> Unit, onStartFree: (() -> Unit)
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp, bottom = 28.dp),
+            modifier = Modifier.padding(top = 6.dp),
         )
-        if (onStartFree != null) {
+        Text(
+            text = stringResource(R.string.tagline),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp, bottom = 28.dp),
+        )
+        if (noKeys) {
             Text(
-                text = stringResource(R.string.free_start),
+                text = stringResource(R.string.connect_start),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             Text(
-                text = stringResource(R.string.free_models),
+                text = stringResource(R.string.connect_model),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
-                    .clickable(onClick = onStartFree)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .clickable(onClick = onConnect)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = stringResource(R.string.free_fallback),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(top = 4.dp, bottom = 12.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onStartFree)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 textAlign = TextAlign.Center,
             )
         }

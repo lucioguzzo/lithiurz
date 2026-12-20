@@ -74,6 +74,12 @@ class AgentEngine(
                 var requested: List<ToolCall> = emptyList()
 
                 try {
+                    kotlinx.coroutines.withContext(
+                        com.lucio.guzzobot.data.usage.UsageTag(
+                            conversationId,
+                            com.lucio.guzzobot.data.usage.UsageKind.AGENT,
+                        ),
+                    ) {
                     chatApi.streamChat(
                         baseUrl = provider.baseUrl,
                         apiKey = apiKey,
@@ -100,7 +106,9 @@ class AgentEngine(
                                 onChunk(content.toString(), reasoning.toString())
                             }
                             is StreamEvent.ToolRequests -> requested = event.calls
+                            is StreamEvent.Usage -> Unit
                         }
+                    }
                     }
                 } catch (cancel: CancellationException) {
                     withContext(NonCancellable) {

@@ -1,6 +1,9 @@
 package com.lucio.guzzobot
 
 import android.content.Intent
+import androidx.compose.runtime.LaunchedEffect
+import com.lucio.guzzobot.data.skills.AgentGift
+import com.lucio.guzzobot.ui.settings.GiftReceivedDialog
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -42,7 +45,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         val container = app.container
-        val shared = sharedText(intent)
+        // Un agente regalato arriva da un link (QR, WhatsApp) o da un testo
+        // condiviso: non finisce nella chat, si mostra per essere accettato.
+        val incoming = sharedText(intent)
+        val gift = incoming?.takeIf { AgentGift.contains(it) }
+            ?: intent?.takeIf { it.action == Intent.ACTION_VIEW }?.dataString
+                ?.takeIf { AgentGift.contains(it) }
+        val shared = incoming?.takeUnless { gift != null }
         val sharedFile = sharedStream(intent)
 
         setContent {
@@ -52,6 +61,14 @@ class MainActivity : ComponentActivity() {
             // rememberSaveable: una rotazione non fa ricomparire lo splash.
             var splashVisible by rememberSaveable { mutableStateOf(true) }
             var openFree by rememberSaveable { mutableStateOf(false) }
+            var giftRead by rememberSaveable { mutableStateOf(false) }
+            val received by viewModel.gift.collectAsStateWithLifecycle()
+            LaunchedEffect(gift) {
+                if (gift != null && !giftRead) {
+                    giftRead = true
+                    viewModel.receiveGift(gift)
+                }
+            }
             GuzzoBotTheme(mode = settings.themeMode) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     GuzzoBotNavHost(
@@ -80,6 +97,14 @@ class MainActivity : ComponentActivity() {
                         exit = fadeOut(tween(420)),
                     ) {
                         SplashScreen(onFinished = { splashVisible = false })
+                    }
+                    val pending = received
+                    if (pending != null && !splashVisible && onboardingNeeded == false) {
+                        GiftReceivedDialog(
+                            skill = pending,
+                            onAccept = viewModel::acceptGift,
+                            onDismiss = viewModel::dismissGift,
+                        )
                     }
                 }
             }

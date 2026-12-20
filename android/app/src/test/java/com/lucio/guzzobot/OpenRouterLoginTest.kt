@@ -118,9 +118,10 @@ class OpenRouterLoginTest {
     }
 
     @Test
-    fun `il router gratuito di OpenRouter conta come gratuito, e viene per primo`() {
+    fun `il router gratuito di OpenRouter conta come gratuito, ma in testa c'è il modello a consumo`() {
         val openRouter = Providers.defaults.first { it.id == "openrouter" }
-        assertEquals(Providers.OPENROUTER_FREE_ROUTER, openRouter.models.first())
+        assertEquals(Providers.OPENROUTER_DEFAULT, openRouter.models.first())
+        assertTrue(Providers.OPENROUTER_FREE_ROUTER in openRouter.models)
         val tier = openRouter.freeTier!!
         assertTrue(tier.covers(Providers.OPENROUTER_FREE_ROUTER))
         assertTrue(tier.covers("google/gemma-4-31b-it:free"))

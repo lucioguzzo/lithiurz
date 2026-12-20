@@ -53,6 +53,13 @@
                 <data android:mimeType="audio/*" />
                 <data android:mimeType="video/*" />
             </intent-filter>
+            <!-- Gli agenti regalati: guzzobot://agent?d=… da un QR o da WhatsApp. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="guzzobot" android:host="agent" />
+            </intent-filter>
         </activity>
         <!-- I worker lunghi girano come dataSync, come il servizio dell'app. -->
         <service

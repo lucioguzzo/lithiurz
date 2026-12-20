@@ -127,6 +127,12 @@ object Providers {
      */
     const val OPENROUTER_FREE_ROUTER = "openrouter/free"
 
+    /**
+     * Il modello con cui parte chi accede con OpenRouter: a consumo, costa
+     * pochissimo e sa usare gli strumenti. Il gratuito resta una scelta.
+     */
+    const val OPENROUTER_DEFAULT = "deepseek/deepseek-v4.1-flash"
+
     val defaults: List<Provider> = listOf(
         Provider(
             id = "deepseek",
@@ -143,15 +149,18 @@ object Providers {
             keyPattern = "sk-or-v1-[A-Za-z0-9]{32,}",
             name = "OpenRouter",
             baseUrl = "https://openrouter.ai/api/v1",
-            // In testa i gratuiti, che sanno tutti usare gli strumenti; poi
-            // DeepSeek e Qwen, che su OpenRouter si pagano.
+            // In testa i modelli a consumo, dal più economico; i gratuiti in
+            // fondo, come riserva per chi resta senza crediti.
             models = listOf(
+                OPENROUTER_DEFAULT,
+                "google/gemini-3.8-flash",
+                "moonshotai/kimi-k3.1-pro",
+                "x-ai/grok-4.7",
+                "qwen/qwen3-235b-a22b-2507",
                 OPENROUTER_FREE_ROUTER,
                 "nvidia/nemotron-3-ultra-550b-a55b:free",
                 "google/gemma-4-31b-it:free",
                 "meta/muse-ember-1.1:free",
-                "deepseek/deepseek-v4.1-flash",
-                "qwen/qwen3-235b-a22b-2507",
             ),
             keyUrl = "https://openrouter.ai/keys",
             builtIn = true,
@@ -404,6 +413,15 @@ data class AppSettings(
      * senza, risponde con quello che sapeva il giorno dell'addestramento.
      */
     val webAccess: Boolean = true,
+    /** Tetto di spesa del mese in dollari; 0 vuol dire nessun tetto. */
+    val monthlyBudget: Float = 0f,
+    /** Chi siede al Consiglio e chi giudica. */
+    val council: com.lucio.guzzobot.data.council.CouncilConfig =
+        com.lucio.guzzobot.data.council.CouncilConfig(),
+    /** Verifica da sola ogni risposta col web («Non fidarti di me»). */
+    val autoVerify: Boolean = false,
+    /** Il modello che controlla le risposte; null = uno diverso da quello in chat. */
+    val verifierRef: ModelRef? = null,
 ) {
     val activeProvider: Provider?
         get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()

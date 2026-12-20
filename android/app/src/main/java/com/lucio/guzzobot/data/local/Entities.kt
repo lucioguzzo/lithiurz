@@ -60,6 +60,14 @@ data class MessageEntity(
     /** Nome dello strumento, per mostrarlo nell'elenco delle attività. */
     val toolName: String? = null,
     val createdAt: Long,
+    /** Quanto è costata la risposta in dollari; null se il prezzo non è noto. */
+    val costUsd: Double? = null,
+    /** I token della risposta, entrata più uscita: 0 se non contati. */
+    @ColumnInfo(defaultValue = "0") val tokens: Long = 0,
+    /** Il verdetto del Consiglio, in JSON, se la risposta viene da lì. */
+    val council: String? = null,
+    /** La verifica «Non fidarti di me», in JSON, se è stata fatta. */
+    val verification: String? = null,
 )
 
 /** Un compito che GUZZOBOT esegue da solo a intervalli. */
@@ -92,4 +100,35 @@ data class ArtifactEntity(
     val location: String,
     val detail: String? = null,
     val createdAt: Long,
+)
+
+/**
+ * Una riga del registro delle spese: una chiamata a un modello.
+ *
+ * Sta fuori dai messaggi apposta: cancellare una conversazione non deve
+ * cancellare quello che è costata, altrimenti il budget del mese mentirebbe.
+ */
+@Entity(tableName = "usage_log", indices = [Index("at")])
+data class UsageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val at: Long,
+    val vendor: String,
+    val model: String,
+    val promptTokens: Long,
+    val completionTokens: Long,
+    val cachedTokens: Long = 0,
+    val costUsd: Double?,
+    val estimated: Boolean = false,
+    val conversationId: Long? = null,
+    val kind: String,
+)
+
+/** Quanto si è speso con un modello in un periodo. */
+data class ModelSpend(
+    val vendor: String,
+    val model: String,
+    val calls: Int,
+    val tokens: Long,
+    val costUsd: Double?,
+    val unknown: Int,
 )

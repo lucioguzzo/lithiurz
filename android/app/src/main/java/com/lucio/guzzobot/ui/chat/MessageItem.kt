@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -107,8 +108,18 @@ fun AssistantMessage(
     onOpenVideo: (Attachment) -> Unit = {},
     onSpeak: () -> Unit = {},
     speaking: Boolean = false,
+    model: String? = null,
+    tokens: Long = 0,
+    costUsd: Double? = null,
+    council: com.lucio.guzzobot.data.council.CouncilRecord? = null,
+    verification: com.lucio.guzzobot.data.council.Verification? = null,
+    verifyStep: String? = null,
+    onVerify: (() -> Unit)? = null,
+    onOpenUrl: (String) -> Unit = {},
+    onHideVerification: () -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        council?.let { VerdictCard(it) }
         if (!reasoning.isNullOrBlank() && showReasoning) {
             ReasoningBlock(reasoning = reasoning, streamingEmptyAnswer = streaming && content.isBlank())
         }
@@ -137,6 +148,11 @@ fun AssistantMessage(
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
+        if (!streaming && !isError) MetaLine(model = model, tokens = tokens, costUsd = costUsd)
+        when {
+            verifyStep != null -> VerifyProgress(verifyStep)
+            verification != null -> VerificationCard(verification, onOpenUrl = onOpenUrl, onDismiss = onHideVerification)
+        }
         if (showActions) {
             Row(
                 modifier = Modifier.padding(top = 2.dp),
@@ -144,6 +160,13 @@ fun AssistantMessage(
             ) {
                 MessageAction(Icons.Outlined.ContentCopy, stringResource(R.string.copy), onCopy)
                 MessageAction(Icons.Outlined.Refresh, stringResource(R.string.retry), onRetry)
+                if (onVerify != null && content.isNotBlank() && !isError && verifyStep == null) {
+                    MessageAction(
+                        icon = Icons.Outlined.VerifiedUser,
+                        label = "Verifica",
+                        onClick = onVerify,
+                    )
+                }
                 if (content.isNotBlank() && !isError) {
                     MessageAction(
                         icon = Icons.AutoMirrored.Outlined.VolumeUp,

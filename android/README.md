@@ -1,9 +1,43 @@
 # GUZZOBOT — client AI nativo e multimodale per Android
 
+> **Più AI che si controllano a vicenda, e paghi solo quello che usi.**
+
 App Android nativa (Kotlin + Jetpack Compose) con l'estetica e il flusso di una
 chat moderna, ma **senza server intermedi**: parla direttamente con i provider di
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
+
+## Novità della 7.0
+
+- **Il Consiglio.** Una domanda va a 2–4 modelli insieme (di provider diversi
+  quando si può). Con il *confronto* acceso ognuno legge le risposte degli altri,
+  poi un giudice che vede solo le lettere A–D scrive il verdetto: su cosa
+  **concordano tutti**, dove **si dividono** (con le posizioni di ciascuno), cosa
+  **nessuno sa**, e la risposta finale. Si attiva con il chip «Consiglio» sopra
+  la casella di testo; tenendolo premuto si scelgono membri, giudice e
+  preset (Economico, Bilanciato, Massimo) con il costo stimato.
+- **Il contatore sempre davanti.** Ogni risposta mostra token e costo; in alto
+  c'è la spesa della chat o del giorno, e toccandola si apre il conto: oggi,
+  mese, per modello, ultime chiamate, budget mensile con avviso prima di
+  sforarlo. I prezzi vengono dai listini ufficiali (DeepSeek, con le ore di
+  punta e la cache), dal catalogo pubblico di OpenRouter o da quelli impostati a
+  mano; quando il provider non manda il conteggio, la cifra è una stima ed è
+  segnata come tale. Gli importi sono in dollari, come li fatturano i provider.
+- **Non fidarti di me.** Il pulsante «Verifica» sotto una risposta (o la
+  verifica automatica) estrae fino a cinque affermazioni, le cerca sul web e le
+  fa giudicare da un modello diverso da quello che ha risposto: confermata,
+  smentita o non verificabile. Una conferma senza una fonte vera trovata nella
+  ricerca diventa «non verificabile».
+- **Agenti da regalare.** Ogni competenza si può regalare con un QR da
+  inquadrare o un messaggio su WhatsApp: il link `guzzobot://agent?d=…` contiene
+  solo nome, descrizione e istruzioni, mai chiavi. Chi lo riceve legge le
+  istruzioni per intero prima di aggiungerlo (Competenze → Importa, oppure
+  toccando il link).
+- **A consumo per primo.** Il primo avvio porta a collegare un modello a
+  consumo (OpenRouter con un accesso, oppure la chiave di DeepSeek, Google,
+  OpenAI…, riconosciuta da sola). L'accesso con OpenRouter parte da
+  `deepseek/deepseek-v4.1-flash`; i modelli gratuiti restano come riserva e
+  vengono proposti quando i crediti finiscono.
 
 ## Installare subito
 

@@ -55,7 +55,10 @@ import com.lucio.guzzobot.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucio.guzzobot.ui.settings.OpenRouterLoginCard
 import com.lucio.guzzobot.ui.chat.ChatViewModel
-import com.lucio.guzzobot.ui.components.GuzzoBotLogo
+import com.lucio.guzzobot.ui.components.GBotMark
+import com.lucio.guzzobot.data.model.Provider
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
 import kotlinx.coroutines.launch
 
 /**
@@ -110,12 +113,19 @@ private fun Welcome(onNext: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        GuzzoBotLogo(size = 96.dp)
+        GBotMark(size = 112.dp)
         Text(
             text = stringResource(R.string.app_name),
             style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(top = 20.dp),
+        )
+        Text(
+            text = stringResource(R.string.tagline),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp),
         )
         Text(
             text = stringResource(R.string.onboarding_welcome),
@@ -139,10 +149,12 @@ private fun Welcome(onNext: () -> Unit) {
 /**
  * Il passo che decide se l'utente resta o se disinstalla.
  *
- * Il tasto apre la pagina della chiave nel browser del telefono, dove l'account
- * Google è già connesso: nessun accesso da rifare. Al ritorno gli appunti
- * vengono guardati una volta e, se contengono qualcosa con la forma giusta,
- * la chiave si attiva con un tocco.
+ * GUZZOBOT non regala niente e non vende abbonamenti: si collega un modello a
+ * consumo e si paga il fornitore solo per quello che si usa. La via più rapida
+ * è l'accesso con OpenRouter (un account, tutti i modelli, la chiave arriva da
+ * sola); in alternativa si incolla la chiave di qualunque provider e l'app
+ * riconosce da sola di chi è. I modelli gratuiti restano un'uscita di
+ * riserva, non la porta d'ingresso: sono fragili e cambiano ogni settimana.
  */
 @Composable
 private fun KeyStep(
@@ -153,7 +165,8 @@ private fun KeyStep(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pasted by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<Pair<String, List<Provider>>?>(null) }
+    var chosen by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
@@ -163,28 +176,31 @@ private fun KeyStep(
     // contengono una chiave: qualunque altra cosa viene scartata subito.
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        // Una volta subito, perché l'osservatore scatta solo sui ritorni e la
-        // chiave può essere già stata copiata prima di arrivare qui.
-        found = viewModel.keyFromClipboard(GOOGLE, clipboardText(context))
+        found = viewModel.detectKey(clipboardText(context))
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && !done) {
-                found = viewModel.keyFromClipboard(GOOGLE, clipboardText(context))
+                viewModel.detectKey(clipboardText(context))?.let { found = it }
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+    // Quello che si incolla a mano ha la precedenza sugli appunti.
+    val typed = remember(pasted) { viewModel.detectKey(pasted) }
+    val current = typed ?: found
+    val candidates = current?.second.orEmpty()
+    val provider = candidates.firstOrNull { it.id == chosen } ?: candidates.firstOrNull()
 
-    fun save(key: String) {
+    fun save(key: String, target: Provider) {
         checking = true
         outcome = null
         scope.launch {
-            val result = viewModel.verifyKey(GOOGLE, key)
+            val result = viewModel.verifyKey(target.id, key)
             checking = false
             result.onSuccess { count ->
-                viewModel.activateFreeProvider(GOOGLE, key)
+                viewModel.activateFreeProvider(target.id, key)
                 done = true
-                outcome = context.getString(R.string.onboarding_key_ok, count)
+                outcome = context.getString(R.string.onboarding_key_ok, count) + " (" + target.name + ")"
             }.onFailure { error ->
                 outcome = error.message ?: context.getString(R.string.onboarding_key_bad)
             }
@@ -197,77 +213,43 @@ private fun KeyStep(
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
         )
-        // La via più rapida: un accesso, nessuna chiave da copiare.
-        OpenRouterLoginCard(viewModel = viewModel, modifier = Modifier.padding(top = 16.dp))
-        Text(
-            text = stringResource(R.string.onboarding_or_google),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(top = 24.dp),
-        )
         Text(
             text = stringResource(R.string.onboarding_key_why),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp),
         )
+        // La via più rapida: un accesso, nessuna chiave da copiare.
+        OpenRouterLoginCard(viewModel = viewModel, modifier = Modifier.padding(top = 16.dp))
 
-        Button(
-            onClick = {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")),
-                )
-            },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp),
+        Text(
+            text = stringResource(R.string.onboarding_or_key),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(top = 24.dp),
+        )
+        Text(
+            text = stringResource(R.string.onboarding_or_key_detail),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 10.dp),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
-                contentDescription = null,
-                modifier = Modifier.size(17.dp),
-            )
-            Text(text = "  " + stringResource(R.string.onboarding_open_studio))
-        }
-        listOf(
-            R.string.onboarding_step_1,
-            R.string.onboarding_step_2,
-            R.string.onboarding_step_3,
-        ).forEachIndexed { index, resource ->
-            Text(
-                text = "${index + 1}.  " + stringResource(resource),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp),
-            )
-        }
-
-        // La chiave trovata negli appunti: un tocco e si è pronti.
-        AnimatedVisibility(visible = found != null && !done) {
-            val key = found.orEmpty()
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 20.dp),
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = stringResource(R.string.onboarding_found, masked(key)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(
-                        onClick = { save(key) },
-                        enabled = !checking,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.padding(top = 12.dp),
-                    ) {
-                        Text(stringResource(R.string.onboarding_use_found))
-                    }
-                }
+            KEY_PAGES.forEach { (label, url) ->
+                AssistChip(
+                    onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+                    label = { Text(label) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    },
+                )
             }
         }
 
@@ -279,16 +261,63 @@ private fun KeyStep(
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 20.dp),
+                    .padding(top = 14.dp),
             )
-            Button(
-                onClick = { save(pasted) },
-                enabled = pasted.isNotBlank() && !checking,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.padding(top = 10.dp),
+        }
+
+        // La chiave riconosciuta, appunti o incollata: un tocco e si è pronti.
+        AnimatedVisibility(visible = current != null && provider != null && !done) {
+            val key = current?.first.orEmpty()
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp),
             ) {
-                Text(stringResource(R.string.onboarding_verify))
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = stringResource(
+                            R.string.onboarding_found_for,
+                            masked(key),
+                            provider?.name.orEmpty(),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    // Forme che si somigliano: decide l'utente, non l'app.
+                    if (candidates.size > 1) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            candidates.forEach { candidate ->
+                                FilterChip(
+                                    selected = candidate.id == provider?.id,
+                                    onClick = { chosen = candidate.id },
+                                    label = { Text(candidate.name) },
+                                )
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = { provider?.let { save(key, it) } },
+                        enabled = !checking,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.padding(top = 12.dp),
+                    ) {
+                        Text(stringResource(R.string.onboarding_verify))
+                    }
+                }
             }
+        }
+        if (!done && pasted.isNotBlank() && typed == null) {
+            Text(
+                text = stringResource(R.string.onboarding_key_unknown),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
 
         if (checking) {
@@ -341,13 +370,24 @@ private fun KeyStep(
                 }
             } else {
                 TextButton(onClick = onNext) { Text(stringResource(R.string.onboarding_later)) }
-                TextButton(onClick = onOpenFree) {
-                    Text(stringResource(R.string.onboarding_other_free))
-                }
             }
+        }
+        // Il gratuito c'è, ma come riserva: in fondo e in piccolo.
+        TextButton(onClick = onOpenFree, modifier = Modifier.padding(top = 4.dp)) {
+            Text(
+                text = stringResource(R.string.free_fallback),
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
+
+/** Dove si crea una chiave a consumo, per i provider più convenienti. */
+private val KEY_PAGES = listOf(
+    "DeepSeek" to "https://platform.deepseek.com/api_keys",
+    "Google" to "https://aistudio.google.com/apikey",
+    "OpenAI" to "https://platform.openai.com/api-keys",
+)
 
 /**
  * I permessi, spiegati per quello che fanno e chiesti uno alla volta.
@@ -486,7 +526,6 @@ private fun PermissionCard(
     }
 }
 
-private const val GOOGLE = "google"
 private const val MISSING = 0
 private const val GRANTED = 1
 private const val BLOCKED = 2

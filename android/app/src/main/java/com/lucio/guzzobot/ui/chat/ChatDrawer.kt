@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.lucio.guzzobot.R
 import com.lucio.guzzobot.data.local.ConversationEntity
 import com.lucio.guzzobot.data.local.ProjectEntity
-import com.lucio.guzzobot.ui.components.GuzzoBotLogo
+import com.lucio.guzzobot.ui.components.GBotMark
 
 /**
  * Il pannello: in alto il nome e le voci principali — fra cui Agente Bot, da
@@ -108,7 +108,7 @@ fun ChatDrawer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        GuzzoBotLogo(size = 32.dp)
+                        GBotMark(size = 34.dp, nodes = 0)
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineSmall,

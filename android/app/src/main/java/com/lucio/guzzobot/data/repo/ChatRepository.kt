@@ -39,6 +39,9 @@ class ChatRepository(private val dao: ChatDao) {
         toolCalls: String? = null,
         toolCallId: String? = null,
         toolName: String? = null,
+        costUsd: Double? = null,
+        tokens: Long = 0,
+        council: String? = null,
     ): Long {
         val id = dao.insertMessage(
             MessageEntity(
@@ -53,6 +56,9 @@ class ChatRepository(private val dao: ChatDao) {
                 toolCallId = toolCallId,
                 toolName = toolName,
                 createdAt = System.currentTimeMillis(),
+                costUsd = costUsd,
+                tokens = tokens,
+                council = council,
             ),
         )
         dao.touchConversation(conversationId, System.currentTimeMillis())
@@ -60,6 +66,10 @@ class ChatRepository(private val dao: ChatDao) {
     }
 
     suspend fun history(conversationId: Long): List<MessageEntity> = dao.messages(conversationId)
+
+    suspend fun message(id: Long): MessageEntity? = dao.message(id)
+
+    suspend fun setVerification(messageId: Long, value: String?) = dao.setVerification(messageId, value)
 
     suspend fun rename(conversationId: Long, title: String) =
         dao.renameConversation(conversationId, title.trim().take(120))

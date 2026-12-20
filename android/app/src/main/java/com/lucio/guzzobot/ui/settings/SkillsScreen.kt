@@ -22,6 +22,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -63,6 +67,8 @@ fun SkillsScreen(
     val active by viewModel.activeSkill.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Skill?>(null) }
     var confirmDelete by remember { mutableStateOf<Skill?>(null) }
+    var gifting by remember { mutableStateOf<Skill?>(null) }
+    val context = LocalContext.current
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -87,6 +93,20 @@ fun SkillsScreen(
                     )
                 },
                 actions = {
+                    // Un agente ricevuto su WhatsApp e copiato: si importa da qui.
+                    IconButton(
+                        onClick = {
+                            if (!viewModel.receiveGift(clipboardContents(context))) {
+                                Toast.makeText(context, R.string.gift_import_none, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.ContentPaste,
+                            contentDescription = stringResource(R.string.gift_import),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
                     IconButton(
                         onClick = {
                             editing = Skill(
@@ -153,6 +173,7 @@ fun SkillsScreen(
                             onApplied()
                         },
                         onEdit = { editing = skill },
+                        onGift = { gifting = skill },
                         onToggle = { viewModel.saveSkill(skill.copy(enabled = it)) },
                     )
                 }
@@ -162,6 +183,10 @@ fun SkillsScreen(
                 )
             }
         }
+    }
+
+    gifting?.let { skill ->
+        GiftDialog(skill = skill, onDismiss = { gifting = null })
     }
 
     editing?.let { skill ->
@@ -205,6 +230,7 @@ private fun SkillRow(
     applied: Boolean,
     onApply: () -> Unit,
     onEdit: () -> Unit,
+    onGift: () -> Unit,
     onToggle: (Boolean) -> Unit,
 ) {
     Row(
@@ -253,6 +279,13 @@ private fun SkillRow(
                 text = skill.description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onGift) {
+            Icon(
+                imageVector = Icons.Outlined.QrCode2,
+                contentDescription = stringResource(R.string.gift_share),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         TextButton(onClick = onEdit) { Text(stringResource(R.string.skill_edit)) }

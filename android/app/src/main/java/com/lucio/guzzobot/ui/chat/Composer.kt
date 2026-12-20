@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Icon
@@ -68,6 +70,10 @@ fun Composer(
     onAgentModeChange: (Boolean) -> Unit,
     agentProgress: AgentProgress?,
     modifier: Modifier = Modifier,
+    councilMode: Boolean = false,
+    councilSize: Int = 0,
+    onCouncilModeChange: (Boolean) -> Unit = {},
+    onOpenCouncil: () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -140,10 +146,34 @@ fun Composer(
             }
         }
 
-        if (agentAvailable && agentProgress == null) {
+        if (agentProgress == null && ready) Row(
+            modifier = Modifier.padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ModeChip(
+                icon = Icons.Outlined.Groups,
+                label = if (councilMode) "Consiglio · $councilSize" else "Consiglio",
+                active = councilMode,
+                onClick = { onCouncilModeChange(!councilMode) },
+                onLongClick = onOpenCouncil,
+            )
+            if (councilMode) {
+                Icon(
+                    imageVector = Icons.Outlined.Tune,
+                    contentDescription = "Scegli i consiglieri",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenCouncil)
+                        .padding(6.dp),
+                )
+            }
+        if (agentAvailable) {
             Row(
                 modifier = Modifier
-                    .padding(bottom = 8.dp, start = 2.dp)
+                    .padding(start = 2.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(
                         if (agentMode) {
@@ -179,6 +209,7 @@ fun Composer(
                     },
                 )
             }
+        }
         }
 
         busy?.let { label ->
@@ -288,6 +319,32 @@ fun Composer(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ModeChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(15.dp))
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = tint)
     }
 }
 

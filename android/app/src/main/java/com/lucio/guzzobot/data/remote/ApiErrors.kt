@@ -80,4 +80,17 @@ object ApiErrors {
         if (!text.contains("tool") && !text.contains("function")) return false
         return toolsMarkers.any { text.contains(it) }
     }
+
+    /**
+     * Il provider non accetta la richiesta del conto dei token.
+     *
+     * Quasi tutti la capiscono; i più severi (Mistral) rifiutano qualunque
+     * campo che non conoscono. Allora si riprova senza: il costo diventa una
+     * stima, ma la risposta arriva.
+     */
+    fun streamOptionsUnsupported(code: Int, message: String?): Boolean {
+        if (code !in 400..422) return false
+        val text = message?.lowercase() ?: return false
+        return text.contains("stream_options") || text.contains("include_usage")
+    }
 }

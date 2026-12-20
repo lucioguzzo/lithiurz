@@ -65,6 +65,7 @@ import com.lucio.guzzobot.data.agent.ImageTools
 import com.lucio.guzzobot.data.model.ImageApi
 import com.lucio.guzzobot.data.model.Identity
 import com.lucio.guzzobot.data.model.KeyDetector
+import com.lucio.guzzobot.data.skills.AgentGift
 import com.lucio.guzzobot.data.model.ModelCatalog
 import com.lucio.guzzobot.data.model.ProviderCatalog
 import com.lucio.guzzobot.data.model.Providers
@@ -89,6 +90,19 @@ import com.lucio.guzzobot.data.workspace.WorkspaceBundle
 import com.lucio.guzzobot.data.workspace.WorkspaceEntry
 import com.lucio.guzzobot.data.workspace.WorkspaceFactory
 import com.lucio.guzzobot.data.workspace.WorkspaceTools
+import com.lucio.guzzobot.data.council.CouncilConfig
+import com.lucio.guzzobot.data.council.CouncilEngine
+import com.lucio.guzzobot.data.council.CouncilProgress
+import com.lucio.guzzobot.data.council.Seat
+import com.lucio.guzzobot.data.council.Verifier
+import com.lucio.guzzobot.data.local.ModelSpend
+import com.lucio.guzzobot.data.local.UsageEntity
+import com.lucio.guzzobot.data.usage.Charge
+import com.lucio.guzzobot.data.usage.Price
+import com.lucio.guzzobot.data.usage.PriceBook
+import com.lucio.guzzobot.data.usage.UsageKind
+import com.lucio.guzzobot.data.usage.UsageLedger
+import com.lucio.guzzobot.data.usage.UsageTag
 import com.lucio.guzzobot.service.WorkspaceService
 import com.lucio.guzzobot.work.TaskScheduler
 import kotlinx.coroutines.CancellationException
@@ -189,6 +203,9 @@ class ChatViewModel(
     private val mcpOAuth: McpOAuth,
     private val web: WebAccess = WebAccess(json),
     private val openRouterAuth: OpenRouterLogin = OpenRouterLogin(json),
+    private val ledger: UsageLedger = UsageLedger(null, PriceBook(null, json)),
+    private val councilEngine: CouncilEngine = CouncilEngine(chatApi, json),
+    private val verifier: Verifier = Verifier(chatApi, json),
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> =
@@ -509,6 +526,13 @@ class ChatViewModel(
             startAgent(text)
             return
         }
+        if (_councilMode.value && _council.value == null) {
+            if (files.isEmpty()) {
+                startCouncil(text)
+                return
+            }
+            notice("Il Consiglio lavora sul testo: con gli allegati rispondo come sempre")
+        }
         val current = settings.value
         val provider = current.activeProvider
         if (provider == null) {
@@ -520,6 +544,7 @@ class ChatViewModel(
             return
         }
         viewModelScope.launch {
+            if (overBudget()) return@launch
             val prepared = prepareAttachments(files, current) ?: return@launch
             _input.value = ""
             clearPending()
@@ -655,6 +680,8 @@ class ChatViewModel(
     fun stop() {
         streamJob?.cancel()
         streamJob = null
+        verifyJob?.cancel()
+        verifyJob = null
         agentJob?.cancel()
         agentJob = null
         approvalGate?.complete(false)
@@ -662,6 +689,7 @@ class ChatViewModel(
 
     fun setAgentMode(value: Boolean) {
         _agentMode.value = value
+        if (value) _councilMode.value = false
     }
 
     /**
@@ -794,10 +822,12 @@ class ChatViewModel(
         val model = current.activeModel
         val apiKey = secretStore.apiKey(provider.id)
         streamJob?.cancel()
-        streamJob = viewModelScope.launch {
+        streamJob = viewModelScope.launch(UsageTag(conversationId, UsageKind.CHAT)) {
             if (current.backgroundWork) {
                 WorkspaceService.start(context, context.getString(com.lucio.guzzobot.R.string.service_working))
             }
+            var spent: Charge? = null
+            var answered: Long? = null
             try {
                 var round = 0
                 while (round++ <= MAX_TOOL_ROUNDS) {
@@ -833,29 +863,37 @@ class ChatViewModel(
                                     _streaming.update { it?.copy(reasoning = snapshot) }
                                 }
                                 is StreamEvent.ToolRequests -> requested = event.calls
+                                is StreamEvent.Usage -> spent = spent?.plus(event.charge) ?: event.charge
                             }
                         }
                     } catch (cancel: CancellationException) {
                         withContext(NonCancellable) {
-                            persist(conversationId, content.toString(), reasoning.toString(), model)
+                            persist(conversationId, content.toString(), reasoning.toString(), model, spent)
                         }
                         throw cancel
                     } catch (error: Throwable) {
-                        persist(conversationId, content.toString(), reasoning.toString(), model)
+                        persist(conversationId, content.toString(), reasoning.toString(), model, spent)
+                        val creditOut = (error as? com.lucio.guzzobot.data.remote.ApiException)?.code == 402
                         repository.addMessage(
                             conversationId = conversationId,
                             role = Roles.ASSISTANT,
-                            content = error.message ?: "Errore sconosciuto",
+                            content = (error.message ?: "Errore sconosciuto") + if (creditOut) {
+                                "\n\nSe sei a corto di crediti puoi continuare coi modelli gratuiti: " +
+                                    "menu → Modelli gratuiti."
+                            } else {
+                                ""
+                            },
                             model = model,
                             isError = true,
                         )
+                        if (creditOut) _creditExhausted.tryEmit(Unit)
                         break
                     } finally {
                         _streaming.value = null
                     }
 
                     if (requested.isEmpty()) {
-                        persist(conversationId, content.toString(), reasoning.toString(), model)
+                        answered = persist(conversationId, content.toString(), reasoning.toString(), model, spent)
                         // L'ultimo pezzo di frase, quello senza punto finale.
                         speakAsItArrives("", flush = true)
                         break
@@ -905,6 +943,10 @@ class ChatViewModel(
                 _busy.value = null
                 streamJob = null
                 WorkspaceService.stop(context)
+            }
+            // «Non fidarti di me» in automatico, se l'utente l'ha chiesto.
+            answered?.let { id ->
+                if (current.autoVerify) repository.message(id)?.let { verify(it, automatic = true) }
             }
         }
     }
@@ -1246,14 +1288,22 @@ class ChatViewModel(
         json.decodeFromString(ListSerializer(ApiToolCall.serializer()), raw)
     }.getOrDefault(emptyList())
 
-    private suspend fun persist(conversationId: Long, content: String, reasoning: String, model: String) {
-        if (content.isBlank() && reasoning.isBlank()) return
-        repository.addMessage(
+    private suspend fun persist(
+        conversationId: Long,
+        content: String,
+        reasoning: String,
+        model: String,
+        charge: Charge? = null,
+    ): Long? {
+        if (content.isBlank() && reasoning.isBlank()) return null
+        return repository.addMessage(
             conversationId = conversationId,
             role = Roles.ASSISTANT,
             content = content,
             reasoning = reasoning,
             model = model,
+            costUsd = charge?.costUsd,
+            tokens = charge?.tokens ?: 0,
         )
     }
 
@@ -2205,6 +2255,38 @@ class ChatViewModel(
 
     fun newSkillId(): String = SkillCatalog.newId(settings.value.skills)
 
+    // --- agenti da regalare --------------------------------------------------
+
+    private val _gift = MutableStateFlow<Skill?>(null)
+
+    /** Un agente ricevuto che aspetta di essere letto e accettato. */
+    val gift: StateFlow<Skill?> = _gift
+
+    /**
+     * Prende un agente da un link, un QR o un messaggio. Non lo salva: lo
+     * mostra, perché sono istruzioni scritte da altri e vanno lette prima.
+     */
+    fun receiveGift(text: String?): Boolean {
+        val skill = AgentGift.read(text) { SkillCatalog.newId(settings.value.skills) } ?: return false
+        _gift.value = skill
+        return true
+    }
+
+    fun acceptGift(apply: Boolean) = viewModelScope.launch {
+        val skill = _gift.value ?: return@launch
+        _gift.value = null
+        // Stesso nome di una che c'è già: si distingue invece di sovrascrivere.
+        val taken = settings.value.skills.map { it.name }.toSet()
+        val name = if (skill.name in taken) "${skill.name} (regalo)" else skill.name
+        saveSkill(skill.copy(name = name)).join()
+        if (apply) applySkill(skill.id).join()
+        notice("Agente aggiunto: $name")
+    }
+
+    fun dismissGift() {
+        _gift.value = null
+    }
+
     /**
      * Un provider appena configurato porta spesso capacità che restano spente
      * perché nessuno è andato a sceglierle nelle impostazioni: generare
@@ -2278,6 +2360,19 @@ class ChatViewModel(
         val provider = settings.value.providers.firstOrNull { it.id == providerId }
             ?: return null
         return KeyDetector.forProvider(clipboard, provider)
+    }
+
+    /**
+     * Una chiave qualunque, incollata o negli appunti: quale provider può
+     * essere, e la chiave ripulita. Più provider quando le forme si somigliano
+     * (OpenAI e DeepSeek cominciano entrambi con `sk-`): sceglie l'utente.
+     */
+    fun detectKey(text: String?): Pair<String, List<Provider>>? {
+        val providers = settings.value.providers.filter { !it.imageOnly }
+        val matches = KeyDetector.candidates(text, providers)
+        val first = matches.firstOrNull() ?: return null
+        val key = KeyDetector.forProvider(text, first) ?: return null
+        return key to matches
     }
 
     /**
@@ -2372,9 +2467,9 @@ class ChatViewModel(
     fun hasOpenRouterKey(): Boolean = secretStore.apiKey(OPENROUTER).isNotBlank()
 
     /**
-     * Salva la chiave e sceglie il router gratuito di OpenRouter: prende da sé
-     * un modello gratuito disponibile, che sa usare gli strumenti, e segue il
-     * catalogo quando i gratuiti cambiano.
+     * Salva la chiave e parte da un modello a consumo economico che sa usare
+     * gli strumenti. Il router gratuito resta nell'elenco, come riserva: se i
+     * crediti finiscono, il 402 lo propone da sé.
      */
     private suspend fun connectOpenRouter(key: String) {
         secretStore.setApiKey(OPENROUTER, key.trim())
@@ -2386,8 +2481,7 @@ class ChatViewModel(
             if (provider == null) current + merged else current.map { if (it.id == OPENROUTER) merged else it },
         )
         if (OPENROUTER in settings.value.removedProviders) settingsStore.setProviderRemoved(OPENROUTER, false)
-        settingsStore.setActiveModel(OPENROUTER, Providers.OPENROUTER_FREE_ROUTER)
-        settingsStore.acceptFreeDisclaimer()
+        settingsStore.setActiveModel(OPENROUTER, Providers.OPENROUTER_DEFAULT)
         fillEmptyRoles(OPENROUTER)
         notice(context.getString(com.lucio.guzzobot.R.string.openrouter_connected))
     }
@@ -2466,6 +2560,312 @@ class ChatViewModel(
     private fun isReady(provider: Provider): Boolean =
         secretStore.hasKey(provider.id) || !provider.requiresKey
 
+    // --- costi e budget ----------------------------------------------------
+
+    val spendToday: StateFlow<Double> =
+        ledger.spentToday().stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
+
+    val spendMonth: StateFlow<Double> =
+        ledger.spentThisMonth().stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
+
+    /** Quanto è costata finora la conversazione aperta. */
+    val conversationSpend: StateFlow<Double> = _conversationId
+        .flatMapLatest { id -> if (id == null) flowOf(0.0) else ledger.conversation(id) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
+
+    val spendByModel: StateFlow<List<ModelSpend>> =
+        ledger.byModelThisMonth().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val recentCharges: StateFlow<List<UsageEntity>> =
+        ledger.recent(15).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    val priceOverrides: StateFlow<Map<String, Price>> = ledger.prices.overrides
+
+    /** Il credito del provider è finito: la schermata propone i modelli gratuiti. */
+    private val _creditExhausted = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val creditExhausted: SharedFlow<Unit> = _creditExhausted.asSharedFlow()
+
+    data class BudgetAlert(val spent: Double, val budget: Double)
+
+    private val _budgetAlert = MutableStateFlow<BudgetAlert?>(null)
+    val budgetAlert: StateFlow<BudgetAlert?> = _budgetAlert
+
+    /** «Continua lo stesso» vale fino alla chiusura dell'app, non per sempre. */
+    private var budgetWaived = false
+    private var pendingAfterBudget: (() -> Unit)? = null
+
+    fun setMonthlyBudget(value: Float) = viewModelScope.launch { settingsStore.setMonthlyBudget(value) }
+
+    /** Il prezzo scritto a mano per un modello; null lo toglie. Prezzi per milione di token. */
+    fun setPrice(vendor: String, model: String, inputPerMillion: Double?, outputPerMillion: Double?) {
+        val price = if (inputPerMillion == null || outputPerMillion == null) {
+            null
+        } else {
+            Price.perMillion(inputPerMillion, outputPerMillion)
+        }
+        ledger.prices.setOverride(vendor, model, price)
+    }
+
+    fun refreshPrices() = viewModelScope.launch {
+        runCatching { ledger.prices.refresh() }
+            .onSuccess { notice("Listino aggiornato: $it modelli") }
+            .onFailure { notice("Listino non aggiornato: ${it.message}") }
+    }
+
+    /** Il prezzo di un modello come lo conosce l'app: per la scheda dei costi. */
+    fun quote(providerId: String, model: String): com.lucio.guzzobot.data.usage.Quote? {
+        val provider = settings.value.providers.firstOrNull { it.id == providerId } ?: return null
+        return ledger.prices.quote(provider.baseUrl, model)
+    }
+
+    /** Quanto costerebbe una risposta tipica (1.500 token in entrata, 600 in uscita). */
+    fun typicalCost(ref: ModelRef): Double? {
+        val provider = settings.value.providers.firstOrNull { it.id == ref.providerId } ?: return null
+        return ledger.prices.estimate(provider.baseUrl, ref.model, 1_500, 600)
+    }
+
+    fun vendorOf(providerId: String): String =
+        settings.value.providers.firstOrNull { it.id == providerId }
+            ?.let { PriceBook.vendorOf(it.baseUrl) } ?: providerId
+
+    private suspend fun overBudget(then: (() -> Unit)? = null): Boolean {
+        val budget = settings.value.monthlyBudget
+        if (budget <= 0f || budgetWaived) return false
+        val spent = ledger.monthTotal()
+        if (spent < budget) return false
+        pendingAfterBudget = then
+        _budgetAlert.value = BudgetAlert(spent, budget.toDouble())
+        return true
+    }
+
+    fun resolveBudget(proceed: Boolean) {
+        _budgetAlert.value = null
+        val next = pendingAfterBudget
+        pendingAfterBudget = null
+        if (proceed) {
+            budgetWaived = true
+            if (next != null) next() else send()
+        }
+    }
+
+    /** Somma gli addebiti di un'operazione fatta di più chiamate in parallelo. */
+    private class ChargeSum {
+        private var total: Charge? = null
+
+        @Synchronized
+        fun add(charge: Charge) {
+            total = total?.plus(charge) ?: charge
+        }
+
+        @Synchronized
+        fun get(): Charge? = total
+    }
+
+    // --- il Consiglio ------------------------------------------------------
+
+    private val _councilMode = MutableStateFlow(false)
+    val councilMode: StateFlow<Boolean> = _councilMode
+
+    private val _council = MutableStateFlow<CouncilProgress?>(null)
+    val council: StateFlow<CouncilProgress?> = _council
+
+    fun setCouncilMode(value: Boolean) {
+        _councilMode.value = value
+        if (value) _agentMode.value = false
+    }
+
+    fun saveCouncil(config: CouncilConfig) = viewModelScope.launch { settingsStore.setCouncil(config) }
+
+    /** I modelli che si possono mettere al tavolo: quelli dei provider pronti. */
+    fun councilCandidates(): List<ModelRef> = settings.value.providers
+        .filter { !it.imageOnly && isReady(it) }
+        .flatMap { provider -> ModelCatalog.chatModels(provider.models).map { ModelRef(provider.id, it) } }
+
+    /** I consiglieri proposti quando l'utente non ne ha scelti. */
+    fun suggestedCouncil(): List<ModelRef> {
+        val current = settings.value
+        return CouncilEngine.suggest(current.providers, ::isReady, current.activeProviderId, current.activeModel)
+    }
+
+    /** I consiglieri che siederanno davvero: quelli scelti e ancora usabili, o i proposti. */
+    fun effectiveCouncil(current: AppSettings = settings.value): List<ModelRef> =
+        current.council.members.filter { usable(current, it) }.ifEmpty { suggestedCouncil() }
+            .take(CouncilEngine.MAX_MEMBERS)
+
+    fun providerName(providerId: String): String =
+        settings.value.providers.firstOrNull { it.id == providerId }?.name ?: providerId
+
+    private fun seat(current: AppSettings, ref: ModelRef, label: String): Seat? {
+        val provider = current.providers.firstOrNull { it.id == ref.providerId } ?: return null
+        if (!isReady(provider)) return null
+        return Seat(
+            label = label,
+            providerId = provider.id,
+            providerName = provider.name,
+            model = ref.model,
+            baseUrl = provider.baseUrl,
+            apiKey = secretStore.apiKey(provider.id),
+        )
+    }
+
+    private fun startCouncil(question: String) {
+        val current = settings.value
+        val members = effectiveCouncil(current).mapIndexedNotNull { index, ref ->
+            seat(current, ref, CouncilEngine.LABELS[index])
+        }
+        if (members.size < 2) {
+            notice(
+                "Il Consiglio ha bisogno di almeno due modelli: aggiungi la chiave di un altro " +
+                    "provider o scegli i consiglieri",
+            )
+            return
+        }
+        val judgeRef = current.council.judge?.takeIf { usable(current, it) }
+            ?: ModelRef(current.activeProviderId, current.activeModel)
+        val judge = seat(current, judgeRef, "giudice") ?: members.first()
+        viewModelScope.launch {
+            if (overBudget { startCouncil(question) }) return@launch
+            _input.value = ""
+            val provider = current.activeProvider ?: return@launch
+            val id = _conversationId.value
+                ?: repository.createConversation(provider.id, current.activeModel, titleFrom(question))
+                    .also { _conversationId.value = it }
+            val wasEmpty = repository.isEmpty(id)
+            repository.addMessage(id, Roles.USER, question)
+            if (wasEmpty) repository.rename(id, titleFrom(question))
+            val history = plainHistory(id, current)
+            val sum = ChargeSum()
+            streamJob?.cancel()
+            streamJob = viewModelScope.launch(UsageTag(id, UsageKind.COUNCIL, sum::add)) {
+                if (current.backgroundWork) {
+                    WorkspaceService.start(context, context.getString(com.lucio.guzzobot.R.string.service_working))
+                }
+                var answered: Long? = null
+                try {
+                    val record = councilEngine.run(
+                        conversationId = id,
+                        question = question,
+                        history = history,
+                        systemPrompt = systemPromptFor(current),
+                        members = members,
+                        judge = judge,
+                        crossReview = current.council.crossReview,
+                        onProgress = { _council.value = it },
+                    )
+                    val charge = sum.get()
+                    val stored = record.copy(costUsd = charge?.costUsd, tokens = charge?.tokens ?: 0)
+                    answered = repository.addMessage(
+                        conversationId = id,
+                        role = Roles.ASSISTANT,
+                        content = record.verdict?.answer?.takeIf { it.isNotBlank() } ?: record.raw.orEmpty()
+                            .ifBlank { "Il giudice non ha dato un verdetto." },
+                        model = "Consiglio",
+                        costUsd = charge?.costUsd,
+                        tokens = charge?.tokens ?: 0,
+                        council = json.encodeToString(com.lucio.guzzobot.data.council.CouncilRecord.serializer(), stored),
+                    )
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Throwable) {
+                    repository.addMessage(
+                        conversationId = id,
+                        role = Roles.ASSISTANT,
+                        content = "Il Consiglio non è riuscito a concludere: ${error.message ?: "errore sconosciuto"}",
+                        model = "Consiglio",
+                        isError = true,
+                    )
+                } finally {
+                    _council.value = null
+                    streamJob = null
+                    WorkspaceService.stop(context)
+                }
+                answered?.let { messageId ->
+                    if (current.autoVerify) repository.message(messageId)?.let { verify(it, automatic = true) }
+                }
+            }
+        }
+    }
+
+    /** Il prompt di sistema con la competenza della conversazione, se ce n'è una. */
+    private fun systemPromptFor(current: AppSettings): String =
+        Today.line() + "\n\n" + SkillComposer.compose(current.systemPrompt, activeSkill.value)
+
+    /** La conversazione in solo testo, senza strumenti né la domanda appena fatta. */
+    private suspend fun plainHistory(conversationId: Long, current: AppSettings): List<ApiMessage> =
+        repository.history(conversationId)
+            .filter { (it.role == Roles.USER || it.role == Roles.ASSISTANT) && !it.isError && it.toolCalls == null }
+            .filter { it.content.isNotBlank() }
+            .dropLast(1)
+            .takeLast(minOf(current.historyLimit, 8))
+            .map { ApiMessage(role = it.role, content = Content.text(it.content.take(6_000))) }
+
+    // --- «Non fidarti di me» ----------------------------------------------
+
+    data class VerifyState(val messageId: Long, val step: String)
+
+    private val _verifying = MutableStateFlow<VerifyState?>(null)
+    val verifying: StateFlow<VerifyState?> = _verifying
+
+    private var verifyJob: Job? = null
+
+    fun setAutoVerify(value: Boolean) = viewModelScope.launch { settingsStore.setAutoVerify(value) }
+
+    fun setVerifierRef(ref: ModelRef?) = viewModelScope.launch { settingsStore.setVerifierRef(ref) }
+
+    /** Chi controlla: quello scelto, o un modello diverso da chi ha risposto. */
+    private fun verifierSeat(current: AppSettings, answeredBy: String?): Seat? {
+        current.verifierRef?.takeIf { usable(current, it) }?.let { return seat(current, it, "verificatore") }
+        val active = ModelRef(current.activeProviderId, current.activeModel)
+        val pool = listOf(active) + suggestedCouncil()
+        val other = pool.firstOrNull { it.model != answeredBy && usable(current, it) }
+        return (other ?: active.takeIf { usable(current, it) })?.let { seat(current, it, "verificatore") }
+    }
+
+    fun verify(message: MessageEntity, automatic: Boolean = false) {
+        if (_verifying.value != null || message.content.isBlank() || message.isError) return
+        val current = settings.value
+        val runner = webRunner(current)
+        if (runner == null) {
+            if (!automatic) notice("Per verificare serve l'accesso al web: attivalo in Impostazioni → Web")
+            return
+        }
+        val seat = verifierSeat(current, message.model)
+        if (seat == null) {
+            notice("Nessun modello pronto per la verifica")
+            return
+        }
+        val sum = ChargeSum()
+        verifyJob = viewModelScope.launch(UsageTag(message.conversationId, UsageKind.VERIFY, sum::add)) {
+            if (overBudget { verify(message) }) return@launch
+            _verifying.value = VerifyState(message.id, "Preparo la verifica…")
+            try {
+                val question = repository.history(message.conversationId)
+                    .lastOrNull { it.role == Roles.USER && it.id < message.id }?.content
+                val result = verifier.verify(message.content, question, seat, runner) { step ->
+                    _verifying.value = VerifyState(message.id, step)
+                }
+                repository.setVerification(
+                    message.id,
+                    json.encodeToString(
+                        com.lucio.guzzobot.data.council.Verification.serializer(),
+                        result.copy(costUsd = sum.get()?.costUsd),
+                    ),
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                notice("Verifica non riuscita: ${error.message ?: "errore sconosciuto"}")
+            } finally {
+                _verifying.value = null
+                verifyJob = null
+            }
+        }
+    }
+
+    fun clearVerification(message: MessageEntity) = viewModelScope.launch {
+        repository.setVerification(message.id, null)
+    }
+
     private fun notice(message: String) {
         _notices.tryEmit(message)
     }
@@ -2493,6 +2893,8 @@ class ChatViewModel(
      */
     init {
         observeVoice()
+        // I prezzi invecchiano: una volta al giorno si riprende il listino.
+        viewModelScope.launch { ledger.prices.refreshIfStale() }
     }
 
     companion object {
@@ -2532,6 +2934,7 @@ class ChatViewModel(
                     mcpClient = container.mcpClient,
                     mcpOAuth = container.mcpOAuth,
                     web = container.webAccess,
+                    ledger = container.ledger,
                 )
             }
         }
