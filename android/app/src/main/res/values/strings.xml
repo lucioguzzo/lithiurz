@@ -459,4 +459,16 @@
     <string name="nexus_in_seconds">%1$s tra %2$d s</string>
     <string name="nexus_tap_guard">Ho toccato due volte qui senza che cambiasse niente: mi fermo invece di insistere. Fallo tu o dimmi un\'altra strada.</string>
     <string name="nexus_how_quick">Comandi al volo, subito e gratis: «stop», «indietro», «home», «scorri giù», «scorri su», «chiudi NEXUS».</string>
+    <string name="nexus_shizuku_title">Il telefono non ha quella voce? Sblocca dal telefono con Shizuku</string>
+    <string name="nexus_shizuku_why">Shizuku è un\'app gratuita del Play Store: avviata col Debug wireless, permette di dare dal telefono gli stessi comandi che si darebbero dal PC. GUZZOBOT la usa una volta sola, quando lo chiedi tu, per togliere il blocco e attivare NEXUS in Accessibilità. Dopo puoi anche disinstallarla.</string>
+    <string name="nexus_shizuku_step_install">Installa Shizuku dal Play Store.</string>
+    <string name="nexus_shizuku_step_start">Avvia Shizuku col Debug wireless (servono il Wi-Fi acceso e le Opzioni sviluppatore): in Shizuku segui «Avvia tramite debug wireless»; il codice di associazione si scrive nella sua notifica.</string>
+    <string name="nexus_shizuku_step_allow">Torna qui e autorizza GUZZOBOT a usare Shizuku.</string>
+    <string name="nexus_shizuku_step_unlock">Tocca «Sblocca e attiva NEXUS».</string>
+    <string name="nexus_shizuku_install">Installa Shizuku</string>
+    <string name="nexus_shizuku_open">Apri Shizuku</string>
+    <string name="nexus_shizuku_allow">Autorizza GUZZOBOT in Shizuku</string>
+    <string name="nexus_shizuku_unlock">Sblocca e attiva NEXUS</string>
+    <string name="nexus_shizuku_done">Fatto: NEXUS è attivo in Accessibilità.</string>
+    <string name="nexus_shizuku_failed">Non ci sono riuscito: %1$s</string>
 </resources>

@@ -29,8 +29,8 @@ android {
         applicationId = "com.lucio.guzzobot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "7.3"
+        versionCode = 47
+        versionName = "7.3.1"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         // -Pstandalone: una copia a parte, con dati suoi, che si installa
         // accanto a quella normale senza toccarla. Serve a provare una
@@ -116,6 +116,9 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.okhttp)
     implementation(libs.zxing.core)
+    // NEXUS: sbloccare l'accessibilità dal telefono, tramite Shizuku, dove il sistema non offre la voce.
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.work)

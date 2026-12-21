@@ -86,6 +86,15 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" />
 
+        <!-- Shizuku consegna qui il suo canale, solo se l'utente l'ha installato e autorizza GUZZOBOT. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- Le mani di NEXUS: le collega il sistema solo se l'utente lo attiva in Accessibilità. -->
         <service
             android:name=".service.guide.NexusHands"

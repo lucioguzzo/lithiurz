@@ -50,6 +50,14 @@ sui telefoni Android 13+ un'app installata fuori dal Play Store deve prima
 «consentire le impostazioni con limitazioni» da *Info app › ⋮*. Senza quel
 permesso NEXUS indica soltanto.
 
+Alcuni telefoni (per esempio i Nubia con MyOS) non hanno quella voce. Per loro,
+dalla 7.3.1, la scheda di NEXUS ha lo **sblocco con Shizuku**, tutto dal
+telefono: si installa [Shizuku](https://shizuku.rikka.app/) dal Play Store, lo si
+avvia col Debug wireless, si autorizza GUZZOBOT e si tocca «Sblocca e attiva
+NEXUS». GUZZOBOT dà gli stessi due comandi che si darebbero dal PC
+(`appops set … ACCESS_RESTRICTED_SETTINGS allow` e l'attivazione del servizio in
+Accessibilità) e basta; dopo, Shizuku si può disinstallare.
+
 Regole fisse, anche in autonomia: prima di spendere soldi, inviare messaggi,
 pubblicare, cancellare, cambiare impostazioni di sicurezza o concedere permessi
 chiede sempre il sì (pulsante rosso). Password, PIN e codici non li scrive mai.
@@ -95,7 +103,7 @@ per Android.
 
 ## Installare subito
 
-In `android/dist/guzzobot-7.3.apk` c'è l'APK già compilato: un file unico,
+In `android/dist/guzzobot-7.3.1.apk` c'è l'APK già compilato: un file unico,
 autosufficiente, firmato con la chiave di release del progetto. Scaricalo sul
 telefono, aprilo e consenti l'installazione da origini sconosciute. Richiede
 Android 8.0 o superiore.

@@ -46,6 +46,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,9 @@ import com.lucio.guzzobot.R
 import com.lucio.guzzobot.data.usage.Money
 import com.lucio.guzzobot.data.guide.NexusMode
 import com.lucio.guzzobot.service.guide.NexusHands
+import com.lucio.guzzobot.service.guide.ShizukuUnlock
+import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
 import com.lucio.guzzobot.service.guide.ScreenGuideService
 import com.lucio.guzzobot.ui.chat.ChatViewModel
 import com.lucio.guzzobot.ui.components.GBotMark
@@ -80,6 +84,30 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var micOk by remember { mutableStateOf(micGranted(context)) }
     var handsOk by remember { mutableStateOf(NexusHands.isEnabled(context)) }
+    var shizuku by remember { mutableStateOf(ShizukuUnlock.state(context)) }
+    var unlocking by remember { mutableStateOf(false) }
+    var unlockError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // Shizuku che si avvia, si ferma o risponde alla richiesta di permesso.
+    DisposableEffect(Unit) {
+        val refresh = { shizuku = ShizukuUnlock.state(context) }
+        val onPermission = Shizuku.OnRequestPermissionResultListener { _, _ -> refresh() }
+        val onBinder = Shizuku.OnBinderReceivedListener { refresh() }
+        val onDead = Shizuku.OnBinderDeadListener { refresh() }
+        runCatching {
+            Shizuku.addRequestPermissionResultListener(onPermission)
+            Shizuku.addBinderReceivedListenerSticky(onBinder)
+            Shizuku.addBinderDeadListener(onDead)
+        }
+        onDispose {
+            runCatching {
+                Shizuku.removeRequestPermissionResultListener(onPermission)
+                Shizuku.removeBinderReceivedListener(onBinder)
+                Shizuku.removeBinderDeadListener(onDead)
+            }
+        }
+    }
 
     // Al ritorno dalle impostazioni di sistema si rilegge cosa è stato concesso.
     val owner = LocalLifecycleOwner.current
@@ -89,6 +117,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 overlayOk = Settings.canDrawOverlays(context)
                 micOk = micGranted(context)
                 handsOk = NexusHands.isEnabled(context)
+                shizuku = ShizukuUnlock.state(context)
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -204,6 +233,38 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                         },
                     ) { Text(stringResource(R.string.nexus_open_app_info)) }
                 }
+            }
+            if (!handsOk) {
+                ShizukuPanel(
+                    state = shizuku,
+                    busy = unlocking,
+                    error = unlockError,
+                    onInstall = {
+                        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + ShizukuUnlock.SHIZUKU_PACKAGE))
+                        val web = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=" + ShizukuUnlock.SHIZUKU_PACKAGE),
+                        )
+                        runCatching { context.startActivity(market) }.onFailure { runCatching { context.startActivity(web) } }
+                    },
+                    onOpen = {
+                        context.packageManager.getLaunchIntentForPackage(ShizukuUnlock.SHIZUKU_PACKAGE)
+                            ?.let { runCatching { context.startActivity(it) } }
+                    },
+                    onAllow = { ShizukuUnlock.requestPermission() },
+                    onUnlock = {
+                        unlocking = true
+                        unlockError = null
+                        scope.launch {
+                            val result = ShizukuUnlock.unlock(context)
+                            unlocking = false
+                            handsOk = NexusHands.isEnabled(context)
+                            result.onSuccess {
+                                Toast.makeText(context, R.string.nexus_shizuku_done, Toast.LENGTH_LONG).show()
+                            }.onFailure { unlockError = it.message ?: it.javaClass.simpleName }
+                        }
+                    },
+                )
             }
 
             Text(
@@ -357,6 +418,88 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                         .fillMaxWidth()
                         .padding(top = 24.dp),
                 ) { Text(stringResource(R.string.guide_start)) }
+            }
+        }
+    }
+}
+
+/** Lo sblocco dal telefono con Shizuku, un passo alla volta, per chi non ha la voce nel menu. */
+@Composable
+private fun ShizukuPanel(
+    state: ShizukuUnlock.State,
+    busy: Boolean,
+    error: String?,
+    onInstall: () -> Unit,
+    onOpen: () -> Unit,
+    onAllow: () -> Unit,
+    onUnlock: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(stringResource(R.string.nexus_shizuku_title), style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = stringResource(R.string.nexus_shizuku_why),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            val current = state.ordinal
+            listOf(
+                R.string.nexus_shizuku_step_install,
+                R.string.nexus_shizuku_step_start,
+                R.string.nexus_shizuku_step_allow,
+                R.string.nexus_shizuku_step_unlock,
+            ).forEachIndexed { i, res ->
+                val done = i < current
+                Text(
+                    text = (if (done) "✓  " else "${i + 1}.  ") + stringResource(res),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        done -> MaterialTheme.colorScheme.primary
+                        i == current -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    fontWeight = if (i == current) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            Button(
+                onClick = when (state) {
+                    ShizukuUnlock.State.MISSING -> onInstall
+                    ShizukuUnlock.State.STOPPED -> onOpen
+                    ShizukuUnlock.State.NEEDS_PERMISSION -> onAllow
+                    ShizukuUnlock.State.READY -> onUnlock
+                },
+                enabled = !busy,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+            ) {
+                Text(
+                    stringResource(
+                        when (state) {
+                            ShizukuUnlock.State.MISSING -> R.string.nexus_shizuku_install
+                            ShizukuUnlock.State.STOPPED -> R.string.nexus_shizuku_open
+                            ShizukuUnlock.State.NEEDS_PERMISSION -> R.string.nexus_shizuku_allow
+                            ShizukuUnlock.State.READY -> R.string.nexus_shizuku_unlock
+                        },
+                    ),
+                )
+            }
+            error?.let {
+                Text(
+                    text = stringResource(R.string.nexus_shizuku_failed, it.take(200)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
         }
     }

@@ -457,4 +457,16 @@
     <string name="nexus_in_seconds">%1$s in %2$d s</string>
     <string name="nexus_tap_guard">I tapped here twice and nothing changed: I\'m stopping instead of insisting. Do it yourself or tell me another way.</string>
     <string name="nexus_how_quick">Instant commands, fast and free: “stop”, “back”, “home”, “scroll down”, “scroll up”, “close NEXUS”.</string>
+    <string name="nexus_shizuku_title">Your phone lacks that option? Unlock from the phone with Shizuku</string>
+    <string name="nexus_shizuku_why">Shizuku is a free Play Store app: started with Wireless debugging, it lets you run from the phone the same commands you would run from a PC. GUZZOBOT uses it once, when you ask, to lift the block and turn NEXUS on in Accessibility. You can uninstall it afterwards.</string>
+    <string name="nexus_shizuku_step_install">Install Shizuku from the Play Store.</string>
+    <string name="nexus_shizuku_step_start">Start Shizuku with Wireless debugging (Wi-Fi on and Developer options enabled): in Shizuku follow “Start via Wireless debugging”; the pairing code goes into its notification.</string>
+    <string name="nexus_shizuku_step_allow">Come back here and allow GUZZOBOT to use Shizuku.</string>
+    <string name="nexus_shizuku_step_unlock">Tap “Unlock and turn on NEXUS”.</string>
+    <string name="nexus_shizuku_install">Install Shizuku</string>
+    <string name="nexus_shizuku_open">Open Shizuku</string>
+    <string name="nexus_shizuku_allow">Allow GUZZOBOT in Shizuku</string>
+    <string name="nexus_shizuku_unlock">Unlock and turn on NEXUS</string>
+    <string name="nexus_shizuku_done">Done: NEXUS is on in Accessibility.</string>
+    <string name="nexus_shizuku_failed">It didn\'t work: %1$s</string>
 </resources>
