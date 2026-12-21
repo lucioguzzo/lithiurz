@@ -15,6 +15,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.WindowManager
@@ -25,9 +26,13 @@ import com.lucio.guzzobot.GuzzoBotApp
 import com.lucio.guzzobot.MainActivity
 import com.lucio.guzzobot.R
 import com.lucio.guzzobot.data.council.Seat
+import com.lucio.guzzobot.data.guide.ActType
+import com.lucio.guzzobot.data.guide.GuideAction
 import com.lucio.guzzobot.data.guide.GuideReply
 import com.lucio.guzzobot.data.guide.GuideSeats
 import com.lucio.guzzobot.data.guide.GuideTurn
+import com.lucio.guzzobot.data.guide.Mark
+import com.lucio.guzzobot.data.guide.NexusMode
 import com.lucio.guzzobot.data.guide.ScreenGuide
 import com.lucio.guzzobot.data.media.DeviceListener
 import com.lucio.guzzobot.data.media.DeviceSpeaker
@@ -48,12 +53,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * La guida sullo schermo: una bolla sopra le altre app che ascolta, guarda
- * lo schermo quando le si fa una domanda, risponde a voce e indica col dito.
+ * NEXUS, l'agente sullo schermo: una G sopra le altre app che ascolta,
+ * guarda lo schermo quando lo si chiama, risponde per scritto in un pop-up e
+ * indica col dito. Se l'utente lo permette (e ha attivato [NexusHands] in
+ * Accessibilità) fa anche le mosse: una alla volta, guardando di nuovo lo
+ * schermo dopo ognuna, chiedendo il sì prima di ogni mossa o solo per
+ * quelle delicate, secondo la modalità scelta.
  *
  * Gira come servizio in primo piano di tipo mediaProjection (lo schermo) e
- * microphone (la voce mentre si usa un'altra app). Guarda e basta: non
- * tocca, non scrive, non preme niente al posto dell'utente.
+ * microphone (la voce mentre si usa un'altra app).
  */
 class ScreenGuideService : Service() {
 
@@ -71,6 +79,16 @@ class ScreenGuideService : Service() {
     private var last: GuideReply? = null
     private var spent = 0.0
     private var settings = AppSettings()
+
+    /** La mossa proposta che aspetta il «Fai tu». */
+    private var pendingAction: GuideAction? = null
+
+    /** Quello che l'utente ha chiesto: resta fermo mentre NEXUS fa i passi. */
+    private var goal = ""
+    private var step = 0
+    private var acting = false
+    private var quietUntil = 0L
+    private var warnedHands = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -157,6 +175,9 @@ class ScreenGuideService : Service() {
             onTap = ::tap,
             onLongPress = ::stopSelf,
             onOutsideTouch = ::touchedElsewhere,
+            onConfirm = ::confirm,
+            onDecline = ::decline,
+            onCloseCard = ::closeCard,
         ).also {
             it.show()
             it.update { ui -> ui.copy(caption = getString(R.string.guide_hint_tap), screenWidth = w, screenHeight = h) }
@@ -165,24 +186,36 @@ class ScreenGuideService : Service() {
         scope.launch { settings = (application as GuzzoBotApp).container.settingsStore.settings.first() }
     }
 
-    /** La bolla: parla, smette di parlare, interrompe; dipende da cosa sta facendo. */
+    /** La G: parla, smette di parlare, ferma NEXUS; dipende da cosa sta facendo. */
     private fun tap() {
         val ui = overlay?.ui?.value ?: return
         followUp?.cancel()
+        pendingAction = null
         when (ui.status) {
             GuideStatus.LISTENING -> {
                 listener.stop()
-                overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "") }
+                overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "", pending = null, note = "") }
             }
-            GuideStatus.THINKING -> {
+            GuideStatus.THINKING, GuideStatus.ACTING -> {
                 turn?.cancel()
-                overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.guide_cancelled)) }
+                step = 0
+                overlay?.update {
+                    it.copy(
+                        status = GuideStatus.IDLE,
+                        caption = getString(R.string.nexus_stopped),
+                        marks = emptyList(),
+                        pending = null,
+                        note = "",
+                    )
+                }
             }
-            GuideStatus.SPEAKING -> {
+            // Anche nell'attimo prima di una mossa automatica: un tocco la ferma.
+            GuideStatus.SPEAKING, GuideStatus.IDLE -> {
+                turn?.cancel()
+                step = 0
                 speaker.stop()
                 listen()
             }
-            GuideStatus.IDLE -> listen()
         }
     }
 
@@ -192,11 +225,19 @@ class ScreenGuideService : Service() {
         val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (!listener.isAvailable || !micGranted) {
-            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "", marks = emptyList()) }
+            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "", marks = emptyList(), pending = null, note = "") }
             overlay?.askText(getString(R.string.guide_type_hint)) { ask(it, typed = true) }
             return
         }
-        overlay?.update { it.copy(status = GuideStatus.LISTENING, caption = getString(R.string.guide_listening), marks = emptyList()) }
+        overlay?.update {
+            it.copy(
+                status = GuideStatus.LISTENING,
+                caption = getString(R.string.guide_listening),
+                marks = emptyList(),
+                pending = null,
+                note = "",
+            )
+        }
         listener.start(settings.voiceLanguage.takeIf { it.isNotBlank() })
     }
 
@@ -206,24 +247,59 @@ class ScreenGuideService : Service() {
      * un compito, aspetta che lo schermo si assesti e propone il passo dopo.
      */
     private fun touchedElsewhere() {
+        // I tocchi di NEXUS stesso non contano.
+        if (acting || SystemClock.uptimeMillis() < quietUntil) return
         val ui = overlay?.ui?.value ?: return
-        if (ui.marks.isEmpty()) return
-        overlay?.update { it.copy(marks = emptyList()) }
+        if (ui.marks.isEmpty() && ui.pending == null) return
+        // Se c'era una mossa in attesa, l'utente l'ha fatta da sé.
+        pendingAction = null
+        overlay?.update { it.copy(marks = emptyList(), pending = null, sensitive = false) }
         val previous = last ?: return
         if (previous.done || !settings.guideAutoNext || ui.status != GuideStatus.IDLE && ui.status != GuideStatus.SPEAKING) return
         followUp?.cancel()
         followUp = scope.launch {
             delay(SETTLE_MS)
             speaker.stop()
-            ask(getString(R.string.guide_next_step), automatic = true)
+            val next = getString(R.string.guide_next_step)
+            ask(if (goal.isNotBlank()) "$next ($goal)" else next, automatic = true)
         }
+    }
+
+    /** «Fai tu»: la mossa in attesa si esegue, e poi si guarda di nuovo. */
+    private fun confirm() {
+        val action = pendingAction ?: return
+        pendingAction = null
+        followUp?.cancel()
+        overlay?.update { it.copy(pending = null, sensitive = false) }
+        turn?.cancel()
+        turn = scope.launch { perform(action) }
+    }
+
+    /** «Lo faccio io»: i segni restano, e quando l'utente tocca si va avanti. */
+    private fun decline() {
+        pendingAction = null
+        overlay?.update { it.copy(pending = null, sensitive = false, note = getString(R.string.nexus_your_turn)) }
+    }
+
+    private fun closeCard() {
+        pendingAction = null
+        overlay?.update { it.copy(caption = "", pending = null, sensitive = false, note = "") }
     }
 
     private fun ask(question: String, automatic: Boolean = false, typed: Boolean = false) {
         turn?.cancel()
+        if (!automatic) {
+            goal = question
+            step = 0
+        }
+        pendingAction = null
         turn = scope.launch {
             val shown = overlay ?: return@launch
             settings = (application as GuzzoBotApp).container.settingsStore.settings.first()
+            val mode = NexusMode.of(settings.nexusMode)
+            // Senza le mani in Accessibilità NEXUS può solo indicare.
+            val canAct = mode.acts && NexusHands.instance != null
+            val effective = if (canAct) mode else NexusMode.GUIDE
             val seat = seat(settings)
             if (seat == null) {
                 say(getString(R.string.guide_no_model))
@@ -234,6 +310,9 @@ class ScreenGuideService : Service() {
                     status = GuideStatus.THINKING,
                     caption = if (automatic) getString(R.string.guide_looking) else "«$question»",
                     marks = emptyList(),
+                    pending = null,
+                    sensitive = false,
+                    note = if (step > 0) getString(R.string.nexus_step, step) else "",
                 )
             }
             // Via la bolla e i segni, un attimo, e poi la foto.
@@ -256,32 +335,189 @@ class ScreenGuideService : Service() {
                 charge.costUsd?.let { spent += it }
             }
             val reply = runCatching {
-                withContext(tag) { guide.ask(seat, question, image, history) }
+                withContext(tag) { guide.ask(seat, question, image, history, mode = effective) }
             }.getOrElse { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 say(getString(R.string.guide_failed, (error.message ?: error.javaClass.simpleName).take(160)))
                 return@launch
             }
             last = reply
-            history += GuideTurn(question, reply.say)
+            history += GuideTurn(question, reply.say + (reply.action?.let { " [${it.summary()}]" } ?: ""))
             if (history.size > 12) history.removeAt(0)
             val (w, h, _) = screenSize()
+            var caption = reply.say
+            if (mode.acts && !canAct && !warnedHands) {
+                warnedHands = true
+                caption += "\n\n" + getString(R.string.nexus_no_hands)
+            }
+            val action = reply.action
             shown.update {
                 it.copy(
-                    status = GuideStatus.SPEAKING,
-                    caption = reply.say,
+                    status = GuideStatus.IDLE,
+                    caption = caption,
                     marks = reply.marks,
+                    pending = if (action != null && (effective == NexusMode.ASK || reply.sensitive)) describe(action) else null,
+                    sensitive = action != null && reply.sensitive,
+                    note = if (step > 0 && action == null) "" else it.note,
                     screenWidth = w,
                     screenHeight = h,
                 )
             }
-            speak(reply.say)
+            voice(reply.say)
             updateNotification()
+            if (action == null) {
+                if (reply.done) step = 0
+                return@launch
+            }
+            if (effective == NexusMode.AUTO && !reply.sensitive) {
+                // Un attimo per far vedere dove sta per toccare, poi tocca.
+                delay(PREVIEW_MS)
+                perform(action)
+            } else {
+                pendingAction = action
+            }
         }
     }
 
+    /**
+     * Una mossa sola, poi una nuova foto dello schermo e la decisione dopo.
+     * Si ferma da solo dopo [MAX_STEPS] mosse per richiesta.
+     */
+    private suspend fun perform(action: GuideAction) {
+        val hands = NexusHands.instance
+        if (hands == null) {
+            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.nexus_no_hands), pending = null) }
+            return
+        }
+        step++
+        if (step > MAX_STEPS) {
+            step = 0
+            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.nexus_too_many, MAX_STEPS), note = "") }
+            return
+        }
+        overlay?.update {
+            it.copy(status = GuideStatus.ACTING, note = describe(action) + " · " + getString(R.string.nexus_step, step))
+        }
+        val failure = act(hands, action)
+        if (failure != null) {
+            step = 0
+            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = failure, marks = emptyList(), note = "") }
+            return
+        }
+        overlay?.update { it.copy(marks = emptyList()) }
+        delay(ACT_SETTLE_MS)
+        ask(ScreenGuide.continuation(action, goal), automatic = true)
+    }
+
+    /** Esegue la mossa con le mani di NEXUS; null se è andata, altrimenti cosa dire. */
+    private suspend fun act(hands: NexusHands, action: GuideAction): String? {
+        val (w, h, _) = screenSize()
+        fun x(mark: Mark) = mark.centerX * w
+        fun y(mark: Mark) = mark.centerY * h
+        acting = true
+        overlay?.passThrough(true)
+        try {
+            delay(PASS_THROUGH_MS)
+            return when (action.type) {
+                ActType.TAP, ActType.LONG_PRESS -> {
+                    val target = action.target ?: return getString(R.string.nexus_act_failed)
+                    if (hands.tap(x(target), y(target), long = action.type == ActType.LONG_PRESS)) {
+                        null
+                    } else {
+                        getString(R.string.nexus_act_failed)
+                    }
+                }
+                ActType.TYPE -> {
+                    action.target?.let {
+                        hands.tap(x(it), y(it))
+                        delay(FOCUS_MS)
+                    }
+                    if (hands.type(action.text, action.submit)) null else getString(R.string.nexus_no_field)
+                }
+                ActType.SCROLL -> {
+                    val cx = action.target?.let(::x) ?: (w / 2f)
+                    val cy = action.target?.let(::y) ?: (h / 2f)
+                    val dy = h * SCROLL_SPAN / 2f
+                    val dx = w * SCROLL_SPAN / 2f
+                    val ok = when (action.direction) {
+                        "up" -> hands.swipe(cx, cy - dy, cx, cy + dy)
+                        "left" -> hands.swipe(cx - dx, cy, cx + dx, cy)
+                        "right" -> hands.swipe(cx + dx, cy, cx - dx, cy)
+                        else -> hands.swipe(cx, cy + dy, cx, cy - dy)
+                    }
+                    if (ok) null else getString(R.string.nexus_act_failed)
+                }
+                ActType.BACK -> if (hands.back()) null else getString(R.string.nexus_act_failed)
+                ActType.HOME -> if (hands.home()) null else getString(R.string.nexus_act_failed)
+                ActType.OPEN_APP -> if (openApp(action.app)) null else getString(R.string.nexus_no_app, action.app)
+                ActType.WAIT -> {
+                    delay(WAIT_MS)
+                    null
+                }
+            }
+        } finally {
+            overlay?.passThrough(false)
+            acting = false
+            quietUntil = SystemClock.uptimeMillis() + QUIET_MS
+        }
+    }
+
+    /** Apre un'app per nome, come appare sul telefono: prima uguale, poi che lo contiene. */
+    private fun openApp(name: String): Boolean {
+        val wanted = name.trim().lowercase()
+        if (wanted.isEmpty()) return false
+        val manager = packageManager
+        val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        val apps = manager.queryIntentActivities(query, 0).map { it to it.loadLabel(manager).toString().trim().lowercase() }
+        val match = apps.firstOrNull { it.second == wanted }
+            ?: apps.firstOrNull { it.second.startsWith(wanted) }
+            ?: apps.firstOrNull { it.second.contains(wanted) }
+            ?: apps.firstOrNull { it.second.length >= 3 && wanted.contains(it.second) }
+            ?: return false
+        val info = match.first.activityInfo
+        val launch = manager.getLaunchIntentForPackage(info.packageName)
+            ?: Intent(query).setClassName(info.packageName, info.name)
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { startActivity(launch) }.isSuccess
+    }
+
+    /** La mossa detta all'utente, per il pop-up e la riga del passo. */
+    private fun describe(action: GuideAction): String = when (action.type) {
+        ActType.TAP -> if (action.label.isNotBlank()) {
+            getString(R.string.nexus_act_tap, action.label)
+        } else {
+            getString(R.string.nexus_act_tap_plain)
+        }
+        ActType.LONG_PRESS -> if (action.label.isNotBlank()) {
+            getString(R.string.nexus_act_long, action.label)
+        } else {
+            getString(R.string.nexus_act_long_plain)
+        }
+        ActType.TYPE -> getString(R.string.nexus_act_type, action.text.take(60)) + if (action.submit) " ↵" else ""
+        ActType.SCROLL -> getString(
+            when (action.direction) {
+                "up" -> R.string.nexus_act_scroll_up
+                "left" -> R.string.nexus_act_scroll_left
+                "right" -> R.string.nexus_act_scroll_right
+                else -> R.string.nexus_act_scroll_down
+            },
+        )
+        ActType.BACK -> getString(R.string.nexus_act_back)
+        ActType.HOME -> getString(R.string.nexus_act_home)
+        ActType.OPEN_APP -> getString(R.string.nexus_act_open, action.app)
+        ActType.WAIT -> getString(R.string.nexus_act_wait)
+    }
+
     private fun say(text: String) {
-        overlay?.update { it.copy(status = GuideStatus.SPEAKING, caption = text, marks = emptyList()) }
+        overlay?.update { it.copy(status = GuideStatus.IDLE, caption = text, marks = emptyList(), pending = null, note = "") }
+        voice(text)
+    }
+
+    /** NEXUS risponde per scritto; la voce solo se l'utente l'ha chiesta. */
+    private fun voice(text: String) {
+        if (!settings.nexusSpeak) return
+        overlay?.update { it.copy(status = GuideStatus.SPEAKING) }
         speak(text)
     }
 
@@ -386,10 +622,18 @@ class ScreenGuideService : Service() {
         private const val CAPTURE_DELAY_MS = 220L
         private const val KEYBOARD_DELAY_MS = 600L
         private const val SETTLE_MS = 1800L
+        private const val PREVIEW_MS = 700L
+        private const val ACT_SETTLE_MS = 1200L
+        private const val PASS_THROUGH_MS = 120L
+        private const val FOCUS_MS = 450L
+        private const val WAIT_MS = 1500L
+        private const val QUIET_MS = 900L
+        private const val SCROLL_SPAN = 0.45f
+        private const val MAX_STEPS = 25
 
         private val running = MutableStateFlow(false)
 
-        /** Se la guida è accesa: la schermata dell'app lo mostra. */
+        /** Se NEXUS è acceso: la sua scheda nell'app lo mostra. */
         val isRunning: StateFlow<Boolean> = running
 
         /** Dopo il consenso alla cattura: ogni consenso vale una volta sola. */

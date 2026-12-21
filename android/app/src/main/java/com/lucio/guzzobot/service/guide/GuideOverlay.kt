@@ -9,6 +9,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -17,6 +22,21 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import com.lucio.guzzobot.R
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -88,13 +108,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 
-/** A che punto è la guida: si legge dal colore dell'anello attorno alla bolla. */
-enum class GuideStatus { IDLE, LISTENING, THINKING, SPEAKING }
+/** A che punto è NEXUS: si legge dal colore dell'anello attorno alla G. */
+enum class GuideStatus { IDLE, LISTENING, THINKING, SPEAKING, ACTING }
 
 data class GuideUi(
     val status: GuideStatus = GuideStatus.IDLE,
-    /** La riga accanto alla bolla: cosa sta succedendo, o cosa si è sentito. */
+    /** Il testo del pop-up: la risposta, cosa sta succedendo, o cosa si è sentito. */
     val caption: String = "",
+    /** La mossa che aspetta il sì dell'utente, già detta a parole. */
+    val pending: String? = null,
+    /** La mossa in attesa è delicata (soldi, messaggi, cancellazioni). */
+    val sensitive: Boolean = false,
+    /** La riga piccola in fondo al pop-up: il passo, come fermarlo. */
+    val note: String = "",
     val marks: List<Mark> = emptyList(),
     /** La misura dello schermo catturato, in pixel: i segni ci si riferiscono. */
     val screenWidth: Int = 0,
@@ -102,9 +128,10 @@ data class GuideUi(
 )
 
 /**
- * Le due finestre che la guida mette sopra le altre app: la bolla, che si
- * tocca e si trascina, e un velo che non intercetta niente su cui si
- * disegnano i segni.
+ * Le finestre che NEXUS mette sopra le altre app: la G, che si tocca e si
+ * trascina; il pop-up che si apre accanto alla G con le risposte scritte e i
+ * pulsanti per confermare una mossa; un velo che non intercetta niente su cui
+ * si disegnano i segni.
  *
  * Il velo è trasparente al tocco e ha opacità 0,8: da Android 12 una finestra
  * sopra le altre più opaca di così blocca i tocchi diretti all'app sotto, e
@@ -115,6 +142,9 @@ class GuideOverlay(
     private val onTap: () -> Unit,
     private val onLongPress: () -> Unit,
     private val onOutsideTouch: () -> Unit,
+    private val onConfirm: () -> Unit = {},
+    private val onDecline: () -> Unit = {},
+    private val onCloseCard: () -> Unit = {},
 ) {
     private val windows = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val owner = OverlayOwner()
@@ -125,7 +155,12 @@ class GuideOverlay(
     private var bubble: View? = null
     private var veil: View? = null
     private var input: View? = null
+    private var card: View? = null
     private lateinit var bubbleParams: WindowManager.LayoutParams
+    private lateinit var cardParams: WindowManager.LayoutParams
+
+    /** Da che parte si apre il pop-up rispetto alla G: serve all'animazione. */
+    private val cardSide = androidx.compose.runtime.mutableStateOf(TransformOrigin(1f, 0f))
 
     fun update(change: (GuideUi) -> GuideUi) = _ui.update(change)
 
@@ -141,24 +176,78 @@ class GuideOverlay(
             (view as FrameLayout).addView(compose { Bubble(_ui) })
             windows.addView(view, bubbleParams)
         }
+        cardParams = cardParams()
+        card = host(touchable = false).also { view ->
+            (view as FrameLayout).addView(
+                compose { NexusCard(_ui, cardSide.value, onConfirm, onDecline, onCloseCard) },
+            )
+            // Il pop-up cresce col testo: a ogni cambio di misura lo si rimette accanto alla G.
+            view.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                if (bottom - top != oldBottom - oldTop) view.post { placeCard() }
+            }
+            windows.addView(view, cardParams)
+        }
+        placeCard()
+    }
+
+    /**
+     * Mette il pop-up accanto alla G: dal lato dove c'è più spazio, allineato
+     * in alto se la G sta nella metà alta dello schermo, in basso altrimenti.
+     */
+    private fun placeCard() {
+        val view = card ?: return
+        val metrics = context.resources.displayMetrics
+        val gap = (6 * metrics.density).roundToInt()
+        val margin = (8 * metrics.density).roundToInt()
+        val size = (BUBBLE_DP * metrics.density).roundToInt()
+        val onRight = bubbleParams.x + size / 2 > metrics.widthPixels / 2
+        val low = bubbleParams.y + size / 2 > metrics.heightPixels / 2
+        val width = cardParams.width
+        cardParams.x = if (onRight) {
+            (bubbleParams.x - width - gap).coerceAtLeast(margin)
+        } else {
+            (bubbleParams.x + size + gap).coerceAtMost((metrics.widthPixels - width - margin).coerceAtLeast(margin))
+        }
+        val height = view.height
+        cardParams.y = if (low) bubbleParams.y + size - height else bubbleParams.y
+        cardParams.y = cardParams.y.coerceIn(margin, (metrics.heightPixels - height - margin).coerceAtLeast(margin))
+        cardSide.value = TransformOrigin(if (onRight) 1f else 0f, if (low) 1f else 0f)
+        runCatching { windows.updateViewLayout(view, cardParams) }
+    }
+
+    /**
+     * Mentre NEXUS tocca al posto dell'utente, la G e il pop-up diventano
+     * trasparenti e non toccabili: il tocco deve arrivare all'app sotto, e
+     * Android 12+ blocca i tocchi che attraversano finestre opache.
+     */
+    fun passThrough(on: Boolean) {
+        listOfNotNull(bubble to bubbleParams, card?.let { it to cardParams }).forEach { (view, params) ->
+            if (view == null) return@forEach
+            params.alpha = if (on) 0f else 1f
+            params.flags = if (on) {
+                params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            } else {
+                params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            }
+            runCatching { windows.updateViewLayout(view, params) }
+        }
     }
 
     /** Prima di fotografare lo schermo la guida si toglie di mezzo, altrimenti fotografa sé stessa. */
     fun hide() {
-        bubble?.visibility = View.INVISIBLE
-        veil?.visibility = View.INVISIBLE
+        listOfNotNull(bubble, veil, card).forEach { it.visibility = View.INVISIBLE }
     }
 
     fun reveal() {
-        bubble?.visibility = View.VISIBLE
-        veil?.visibility = View.VISIBLE
+        listOfNotNull(bubble, veil, card).forEach { it.visibility = View.VISIBLE }
     }
 
     fun remove() {
         closeText()
-        listOfNotNull(bubble, veil).forEach { runCatching { windows.removeViewImmediate(it) } }
+        listOfNotNull(bubble, veil, card).forEach { runCatching { windows.removeViewImmediate(it) } }
         bubble = null
         veil = null
+        card = null
         owner.stop()
     }
 
@@ -254,6 +343,7 @@ class GuideOverlay(
                         bubbleParams.x = (startX + dx.roundToInt()).coerceIn(0, (metrics.widthPixels - width).coerceAtLeast(0))
                         bubbleParams.y = (startY + dy.roundToInt()).coerceIn(0, (metrics.heightPixels - height).coerceAtLeast(0))
                         runCatching { windows.updateViewLayout(this, bubbleParams) }
+                        placeCard()
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -292,6 +382,20 @@ class GuideOverlay(
         alpha = MAX_PASS_THROUGH_ALPHA
     }
 
+    private fun cardParams() = baseParams(
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        val metrics = context.resources.displayMetrics
+        width = minOf(
+            (CARD_DP * metrics.density).roundToInt(),
+            metrics.widthPixels - ((BUBBLE_DP + 24) * metrics.density).roundToInt(),
+        )
+    }
+
     private fun bubbleParams() = baseParams(
         WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -308,6 +412,8 @@ class GuideOverlay(
     companion object {
         /** Il massimo che Android 12+ lascia passare ai tocchi diretti all'app sotto. */
         const val MAX_PASS_THROUGH_ALPHA = 0.8f
+        private const val BUBBLE_DP = 68
+        private const val CARD_DP = 320
         val LIME = Color(0xFFB6FF29)
         val MINT = Color(0xFF6EF094)
         val CYAN = Color(0xFF25E0FF)
@@ -385,6 +491,14 @@ private fun Bubble(state: StateFlow<GuideUi>) {
                         radius = radius - 6.dp.toPx(),
                         style = Stroke(ring),
                     )
+                    GuideStatus.ACTING -> {
+                        drawCircle(
+                            GuideOverlay.LIME.copy(alpha = 0.5f * (1f - pulse)),
+                            radius = radius - 6.dp.toPx() + 6.dp.toPx() * pulse,
+                            style = Stroke(ring),
+                        )
+                        drawCircle(GuideOverlay.LIME, radius = radius - 6.dp.toPx(), style = Stroke(ring))
+                    }
                     GuideStatus.IDLE -> drawCircle(
                         Brush.linearGradient(listOf(GuideOverlay.LIME, GuideOverlay.MINT, GuideOverlay.CYAN)),
                         radius = radius - 6.dp.toPx(),
@@ -393,6 +507,110 @@ private fun Bubble(state: StateFlow<GuideUi>) {
                 }
             }
             GBotMark(size = 40.dp, nodes = 0, antenna = false)
+        }
+    }
+}
+
+/** Il pop-up accanto alla G: le risposte scritte, più veloci della voce. */
+@Composable
+internal fun NexusCard(
+    state: StateFlow<GuideUi>,
+    origin: TransformOrigin,
+    onConfirm: () -> Unit,
+    onDecline: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val ui by state.collectAsState()
+    val visible = ui.caption.isNotBlank() || ui.pending != null
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(140)) + scaleIn(tween(180), initialScale = 0.6f, transformOrigin = origin),
+        exit = fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.6f, transformOrigin = origin),
+    ) {
+        val shape = RoundedCornerShape(18.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(GuideOverlay.INK, shape)
+                .border(1.dp, Brush.linearGradient(listOf(GuideOverlay.LIME, GuideOverlay.CYAN)), shape)
+                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val dot = when (ui.status) {
+                    GuideStatus.LISTENING -> GuideOverlay.ALERT
+                    GuideStatus.THINKING, GuideStatus.SPEAKING -> GuideOverlay.CYAN
+                    GuideStatus.ACTING, GuideStatus.IDLE -> GuideOverlay.LIME
+                }
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(dot, CircleShape),
+                )
+                Text(
+                    text = "NEXUS",
+                    color = GuideOverlay.LIME,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(letterSpacing = 2.sp),
+                    modifier = Modifier.padding(start = 7.dp),
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .clickable(onClick = onClose)
+                        .padding(6.dp)
+                        .size(16.dp),
+                )
+            }
+            if (ui.caption.isNotBlank()) {
+                Text(
+                    text = ui.caption,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    modifier = Modifier
+                        .padding(top = 2.dp, end = 8.dp)
+                        .heightIn(max = 240.dp)
+                        .verticalScroll(rememberScrollState()),
+                )
+            }
+            ui.pending?.let { move ->
+                Text(
+                    text = if (ui.sensitive) stringResource(R.string.nexus_sensitive) + "\n→ " + move else "→ $move",
+                    color = if (ui.sensitive) GuideOverlay.ALERT else GuideOverlay.CYAN,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 8.dp, end = 8.dp),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    Button(
+                        onClick = onConfirm,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (ui.sensitive) GuideOverlay.ALERT else GuideOverlay.LIME,
+                            contentColor = Color(0xFF0E1512),
+                        ),
+                    ) { Text(stringResource(R.string.nexus_do_it), fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = onDecline) {
+                        Text(stringResource(R.string.nexus_ill_do), color = Color.White.copy(alpha = 0.8f))
+                    }
+                }
+            }
+            if (ui.note.isNotBlank()) {
+                Text(
+                    text = ui.note,
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp, end = 8.dp),
+                )
+            }
         }
     }
 }
@@ -457,22 +675,6 @@ private fun Veil(state: StateFlow<GuideUi>) {
             .fillMaxSize()
             .onGloballyPositioned { origin = it.positionOnScreen() },
     ) {
-        // La didascalia come un sottotitolo: in basso, o in alto se i segni sono in basso.
-        if (ui.caption.isNotBlank()) {
-            val low = ui.marks.any { it.centerY > 0.7f }
-            Text(
-                text = ui.caption,
-                color = Color.White,
-                fontSize = 15.sp,
-                maxLines = 4,
-                modifier = Modifier
-                    .align(if (low) Alignment.TopCenter else Alignment.BottomCenter)
-                    .padding(horizontal = 24.dp, vertical = 72.dp)
-                    .widthIn(max = 420.dp)
-                    .background(GuideOverlay.INK, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
-        }
         if (ui.marks.isEmpty() || ui.screenWidth == 0) return@Box
         val w = ui.screenWidth.toFloat()
         val h = ui.screenHeight.toFloat()

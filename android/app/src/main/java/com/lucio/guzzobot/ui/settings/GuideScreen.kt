@@ -60,13 +60,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucio.guzzobot.R
 import com.lucio.guzzobot.data.usage.Money
+import com.lucio.guzzobot.data.guide.NexusMode
+import com.lucio.guzzobot.service.guide.NexusHands
 import com.lucio.guzzobot.service.guide.ScreenGuideService
 import com.lucio.guzzobot.ui.chat.ChatViewModel
 import com.lucio.guzzobot.ui.components.GBotMark
 
 /**
- * Dove si accende la guida sullo schermo: cosa fa, cosa vede, chi paga, e i
- * tre consensi che Android chiede (sovrapposizione, microfono, schermo).
+ * La scheda di NEXUS, l'agente sullo schermo: cosa fa, cosa vede, chi paga,
+ * come deve lavorare, e i consensi che Android chiede (sovrapposizione,
+ * microfono, accessibilità per agire, schermo all'avvio).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,6 +79,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
     val running by ScreenGuideService.isRunning.collectAsStateWithLifecycle()
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var micOk by remember { mutableStateOf(micGranted(context)) }
+    var handsOk by remember { mutableStateOf(NexusHands.isEnabled(context)) }
 
     // Al ritorno dalle impostazioni di sistema si rilegge cosa è stato concesso.
     val owner = LocalLifecycleOwner.current
@@ -84,6 +88,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 overlayOk = Settings.canDrawOverlays(context)
                 micOk = micGranted(context)
+                handsOk = NexusHands.isEnabled(context)
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -96,7 +101,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
             ScreenGuideService.start(context, result.resultCode, data)
-            // Si torna alla schermata di prima: la guida serve sopra le altre app.
+            // Si torna alla schermata di prima: NEXUS serve sopra le altre app.
             context.activity()?.moveTaskToBack(true)
         } else {
             Toast.makeText(context, R.string.guide_denied, Toast.LENGTH_LONG).show()
@@ -171,6 +176,88 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 granted = micOk,
                 onGrant = { askMic.launch(Manifest.permission.RECORD_AUDIO) },
             )
+
+            Text(
+                text = stringResource(R.string.nexus_perm_hands),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 14.dp),
+            )
+            PermissionLine(
+                why = stringResource(R.string.nexus_perm_hands_why),
+                granted = handsOk,
+                onGrant = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+            )
+            if (!handsOk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Le app installate fuori dal Play Store devono prima sbloccare le «impostazioni con limitazioni».
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text(
+                        text = stringResource(R.string.nexus_perm_restricted),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)),
+                            )
+                        },
+                    ) { Text(stringResource(R.string.nexus_open_app_info)) }
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.nexus_mode),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 24.dp),
+            )
+            val mode = NexusMode.of(settings.nexusMode)
+            listOf(
+                Triple(NexusMode.GUIDE, R.string.nexus_mode_guide, R.string.nexus_mode_guide_why),
+                Triple(NexusMode.ASK, R.string.nexus_mode_ask, R.string.nexus_mode_ask_why),
+                Triple(NexusMode.AUTO, R.string.nexus_mode_auto, R.string.nexus_mode_auto_why),
+            ).forEach { (option, title, why) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.setNexusMode(option.key) }
+                        .padding(vertical = 2.dp),
+                ) {
+                    RadioButton(selected = mode == option, onClick = { viewModel.setNexusMode(option.key) })
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(title), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = stringResource(why),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (mode.acts && !handsOk) {
+                Text(
+                    text = stringResource(R.string.nexus_mode_needs_hands),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 18.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.nexus_speak), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = stringResource(R.string.nexus_speak_why),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = settings.nexusSpeak, onCheckedChange = { viewModel.setNexusSpeak(it) })
+            }
 
             Text(
                 text = stringResource(R.string.guide_model),

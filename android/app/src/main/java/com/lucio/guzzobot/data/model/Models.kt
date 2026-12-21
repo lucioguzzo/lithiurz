@@ -426,6 +426,10 @@ data class AppSettings(
     val guideRef: ModelRef? = null,
     /** Dopo che l'utente ha toccato quello che gli è stato indicato, la guida va avanti da sola. */
     val guideAutoNext: Boolean = true,
+    /** Come lavora NEXUS: "guide" indica soltanto, "ask" chiede prima di ogni mossa, "auto" va da solo. */
+    val nexusMode: String = "ask",
+    /** NEXUS risponde per scritto; con questo legge anche ad alta voce. */
+    val nexusSpeak: Boolean = false,
 ) {
     val activeProvider: Provider?
         get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()

@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- La guida sullo schermo: vedere lo schermo, sentire la voce, disegnare sopra le app. -->
+    <!-- NEXUS: vedere lo schermo, sentire la voce, disegnare sopra le app. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -20,6 +20,11 @@
              lo si dichiara qui: isRecognitionAvailable() direbbe sempre no. -->
         <intent>
             <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- NEXUS apre le app per nome: deve poter vedere quelle installate. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -80,6 +85,20 @@
             android:name=".service.guide.ScreenGuideService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" />
+
+        <!-- Le mani di NEXUS: le collega il sistema solo se l'utente lo attiva in Accessibilità. -->
+        <service
+            android:name=".service.guide.NexusHands"
+            android:exported="true"
+            android:label="@string/nexus_hands_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/nexus_hands" />
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

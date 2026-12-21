@@ -2813,7 +2813,7 @@ class ChatViewModel(
 
     fun setVerifierRef(ref: ModelRef?) = viewModelScope.launch { settingsStore.setVerifierRef(ref) }
 
-    // --- guida sullo schermo ---------------------------------------------------
+    // --- NEXUS, l'agente sullo schermo -----------------------------------------
 
     /** I modelli configurati che vedono le immagini: quelli che possono guardare lo schermo. */
     fun guideCandidates(): List<ModelRef> = GuideSeats.candidates(settings.value, ::isReady)
@@ -2827,6 +2827,10 @@ class ChatViewModel(
     fun setGuideRef(ref: ModelRef?) = viewModelScope.launch { settingsStore.setGuideRef(ref) }
 
     fun setGuideAutoNext(value: Boolean) = viewModelScope.launch { settingsStore.setGuideAutoNext(value) }
+
+    fun setNexusMode(value: String) = viewModelScope.launch { settingsStore.setNexusMode(value) }
+
+    fun setNexusSpeak(value: Boolean) = viewModelScope.launch { settingsStore.setNexusSpeak(value) }
 
     /** Una domanda tipica: uno screenshot (circa 1500 token), la storia breve e una risposta corta. */
     fun guideCost(ref: ModelRef): Double? {

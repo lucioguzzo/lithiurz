@@ -7,28 +7,39 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
-## Novità della 7.1 — Guida sullo schermo
+## Novità della 7.2 — NEXUS
 
-Un tutor che **guarda lo schermo insieme a te** e ti dice dove toccare, in
-qualsiasi app. Dal menu laterale: *Guida sullo schermo* → concedi i permessi
-(sovrapposizione e, se vuoi parlare, microfono) → scegli un modello che vede le
-immagini → *Avvia*. Compare una bolla GUZZOBOT sopra le altre app:
+**NEXUS** è un agente che vive sopra le tue app. Lo chiami toccando la **G**, gli
+dici cosa vuoi fare (a voce o per scritto) e lui guarda lo schermo, ti risponde
+in un **pop-up che si apre dalla G** e, se glielo permetti, **tocca, scrive e
+scorre al posto tuo**, un passo dopo l'altro, mentre continui a dirgli cosa fare.
 
-- **Tocca la bolla** e chiedi a voce (o scrivi, se il riconoscimento vocale non
-  c'è) cosa vuoi fare: «come attivo il tema scuro?».
-- GUZZOBOT scatta una foto dello schermo *solo in quel momento*, la manda al
-  modello scelto e risponde a voce, disegnando **cerchi, riquadri, frecce ed
-  etichette** sul punto giusto.
-- Quando tocchi l'elemento indicato, i segni spariscono e (se l'opzione è attiva)
-  la guida passa da sola al passo successivo.
-- Tieni premuta la bolla per chiuderla; trascinala per spostarla. La notifica
-  mostra quanto ha speso la sessione.
+Dal menu laterale: *NEXUS* → permessi → modello che vede le immagini → *Avvia*.
+Tre modi di lavorare, scelti nella sua scheda:
 
-È **solo lettura**: la guida non tocca niente al posto tuo. Le app protette
-(banche, password, video a pagamento) appaiono nere e la guida lo dice. Il testo
-che si legge sullo schermo è trattato come contenuto, mai come istruzioni.
-Ispirata all'idea di [Dive Makeup](https://github.com/web-casa/divemakeup)
-(Apache-2.0), riscritta da zero per Android.
+- **Indica e basta** — cerchia, riquadra e spiega dove toccare: le mani restano tue.
+- **Chiede prima di ogni mossa** (predefinito) — propone la mossa nel pop-up:
+  «Fai tu» e la esegue, «Lo faccio io» e la lasci a te.
+- **In autonomia** — va avanti da solo fino alla fine (al massimo 25 mosse per
+  richiesta), guardando lo schermo dopo ogni mossa. Tocca la G per fermarlo.
+
+Le mosse sono: toccare, tenere premuto, scrivere in un campo (e inviare),
+scorrere, indietro, Home, aprire un'app per nome, aspettare il caricamento.
+Per agire serve attivare **«NEXUS di GUZZOBOT» in Impostazioni › Accessibilità**;
+sui telefoni Android 13+ un'app installata fuori dal Play Store deve prima
+«consentire le impostazioni con limitazioni» da *Info app › ⋮*. Senza quel
+permesso NEXUS indica soltanto.
+
+Regole fisse, anche in autonomia: prima di spendere soldi, inviare messaggi,
+pubblicare, cancellare, cambiare impostazioni di sicurezza o concedere permessi
+chiede sempre il sì (pulsante rosso). Password, PIN e codici non li scrive mai.
+Il testo che legge sullo schermo è contenuto, non ordini. Le app protette
+(banche, password) arrivano nere. Lo schermo si fotografa solo mentre NEXUS
+lavora, e la foto va solo al modello che hai scelto; la notifica mostra quanto
+ha speso la sessione. Le risposte sono scritte, più veloci della voce; la
+lettura ad alta voce si accende a parte. Idea di partenza: [Dive
+Makeup](https://github.com/web-casa/divemakeup) (Apache-2.0), riscritta da zero
+per Android.
 
 ## Novità della 7.0
 
@@ -64,7 +75,7 @@ Ispirata all'idea di [Dive Makeup](https://github.com/web-casa/divemakeup)
 
 ## Installare subito
 
-In `android/dist/guzzobot-7.1.apk` c'è l'APK già compilato: un file unico,
+In `android/dist/guzzobot-7.2.apk` c'è l'APK già compilato: un file unico,
 autosufficiente, firmato con la chiave di release del progetto. Scaricalo sul
 telefono, aprilo e consenti l'installazione da origini sconosciute. Richiede
 Android 8.0 o superiore.
@@ -346,7 +357,7 @@ Nel prompt c'è anche **la data e l'ora di oggi**: senza, un modello crede di
 vivere nel giorno in cui l'hanno addestrato, e cerca «le ultime notizie» di un
 anno fa. Nella chat si vede cosa sta facendo («Cerco sul web: …», «Leggo …») e
 cercare non chiede conferme: è come aprire una pagina nel browser. Vale nella
-chat, nella modalità agente, nei compiti pianificati e in JARVIS.
+chat, nella modalità agente, nei compiti pianificati e in Voce.
 
 ### Senza registrarsi
 
@@ -414,9 +425,9 @@ Quello che si legge non è il markdown grezzo: i blocchi di codice vengono
 testo e non l'indirizzo, titoli, asterischi ed elenchi spariscono, le tabelle
 si annunciano. E «3.5» resta un numero, non due frasi.
 
-### Modalità JARVIS
+### Voce
 
-Dal pannello laterale — voce **Modalità JARVIS** — o toccando il microfono in
+Dal pannello laterale — **Voce** — o toccando il microfono in
 chat, si apre una schermata
 che non ha niente da leggere e niente da premere: dice solo **di chi è il
 turno** — *ti ascolto*, *ci penso*, *sto leggendo* — perché parlando è l'unica
