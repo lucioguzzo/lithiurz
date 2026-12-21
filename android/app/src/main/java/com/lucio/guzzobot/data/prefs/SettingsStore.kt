@@ -77,6 +77,7 @@ class SettingsStore(context: Context, private val json: Json) {
         val guideAutoNext = booleanPreferencesKey("guide_auto_next")
         val nexusMode = stringPreferencesKey("nexus_mode")
         val nexusSpeak = booleanPreferencesKey("nexus_speak")
+        val nexusCountdown = booleanPreferencesKey("nexus_countdown")
     }
 
     /** deepseek-chat e deepseek-reasoner sono stati ritirati dal provider. */
@@ -165,6 +166,7 @@ class SettingsStore(context: Context, private val json: Json) {
             guideAutoNext = prefs[Keys.guideAutoNext] ?: true,
             nexusMode = prefs[Keys.nexusMode] ?: "ask",
             nexusSpeak = prefs[Keys.nexusSpeak] ?: false,
+            nexusCountdown = prefs[Keys.nexusCountdown] ?: false,
         )
     }
 
@@ -187,6 +189,8 @@ class SettingsStore(context: Context, private val json: Json) {
     suspend fun setNexusMode(value: String) = store.edit { it[Keys.nexusMode] = value }
 
     suspend fun setNexusSpeak(value: Boolean) = store.edit { it[Keys.nexusSpeak] = value }
+
+    suspend fun setNexusCountdown(value: Boolean) = store.edit { it[Keys.nexusCountdown] = value }
 
     suspend fun setActiveModel(providerId: String, model: String) = store.edit {
         it[Keys.activeProvider] = providerId

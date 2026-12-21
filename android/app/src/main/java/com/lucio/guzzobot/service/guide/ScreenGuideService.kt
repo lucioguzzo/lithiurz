@@ -33,6 +33,9 @@ import com.lucio.guzzobot.data.guide.GuideSeats
 import com.lucio.guzzobot.data.guide.GuideTurn
 import com.lucio.guzzobot.data.guide.Mark
 import com.lucio.guzzobot.data.guide.NexusMode
+import com.lucio.guzzobot.data.guide.Quick
+import com.lucio.guzzobot.data.guide.QuickCommands
+import com.lucio.guzzobot.data.guide.ScreenElement
 import com.lucio.guzzobot.data.guide.ScreenGuide
 import com.lucio.guzzobot.data.media.DeviceListener
 import com.lucio.guzzobot.data.media.DeviceSpeaker
@@ -90,6 +93,19 @@ class ScreenGuideService : Service() {
     private var quietUntil = 0L
     private var warnedHands = false
 
+    /** I nodi degli elementi numerati dell'ultima foto: per scrivere nel campo giusto. */
+    private var elementNodes: Map<Int, android.view.accessibility.AccessibilityNodeInfo> = emptyMap()
+
+    /** L'impronta dell'ultima schermata letta. */
+    private var screenPrint: Int? = null
+
+    /** L'ultimo tocco di NEXUS: dove, e com'era lo schermo prima. */
+    private var lastTap: Triple<Float, Float, Int>? = null
+
+    /** Quanti tocchi di fila, nello stesso punto, non hanno cambiato niente. */
+    private var misses = 0
+    private var missAt: Pair<Float, Float>? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -103,7 +119,7 @@ class ScreenGuideService : Service() {
                 if (text.isNotBlank()) overlay?.update { it.copy(caption = text) }
             }
         }
-        scope.launch { listener.heard.collect { ask(it) } }
+        scope.launch { listener.heard.collect { heard(it) } }
         scope.launch {
             listener.failed.collect { message ->
                 overlay?.update { it.copy(status = GuideStatus.IDLE, caption = message) }
@@ -194,7 +210,7 @@ class ScreenGuideService : Service() {
         when (ui.status) {
             GuideStatus.LISTENING -> {
                 listener.stop()
-                overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "", pending = null, note = "") }
+                overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "", pending = null, countdown = null, note = "") }
             }
             GuideStatus.THINKING, GuideStatus.ACTING -> {
                 turn?.cancel()
@@ -204,7 +220,7 @@ class ScreenGuideService : Service() {
                         status = GuideStatus.IDLE,
                         caption = getString(R.string.nexus_stopped),
                         marks = emptyList(),
-                        pending = null,
+                        pending = null, countdown = null,
                         note = "",
                     )
                 }
@@ -225,8 +241,8 @@ class ScreenGuideService : Service() {
         val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (!listener.isAvailable || !micGranted) {
-            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "", marks = emptyList(), pending = null, note = "") }
-            overlay?.askText(getString(R.string.guide_type_hint)) { ask(it, typed = true) }
+            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "", marks = emptyList(), pending = null, countdown = null, note = "") }
+            overlay?.askText(getString(R.string.guide_type_hint)) { heard(it, typed = true) }
             return
         }
         overlay?.update {
@@ -234,7 +250,7 @@ class ScreenGuideService : Service() {
                 status = GuideStatus.LISTENING,
                 caption = getString(R.string.guide_listening),
                 marks = emptyList(),
-                pending = null,
+                pending = null, countdown = null,
                 note = "",
             )
         }
@@ -253,7 +269,7 @@ class ScreenGuideService : Service() {
         if (ui.marks.isEmpty() && ui.pending == null) return
         // Se c'era una mossa in attesa, l'utente l'ha fatta da sé.
         pendingAction = null
-        overlay?.update { it.copy(marks = emptyList(), pending = null, sensitive = false) }
+        overlay?.update { it.copy(marks = emptyList(), pending = null, countdown = null, sensitive = false) }
         val previous = last ?: return
         if (previous.done || !settings.guideAutoNext || ui.status != GuideStatus.IDLE && ui.status != GuideStatus.SPEAKING) return
         followUp?.cancel()
@@ -265,25 +281,74 @@ class ScreenGuideService : Service() {
         }
     }
 
+    /**
+     * Quello che l'utente ha detto o scritto. «Stop», «indietro», «home»,
+     * «scorri giù» si fanno subito, senza modello: zero attese, zero costi.
+     */
+    private fun heard(text: String, typed: Boolean = false) {
+        val hands = NexusHands.instance
+        when (val quick = QuickCommands.match(text)) {
+            Quick.STOP -> {
+                turn?.cancel()
+                followUp?.cancel()
+                pendingAction = null
+                step = 0
+                overlay?.update {
+                    it.copy(
+                        status = GuideStatus.IDLE,
+                        caption = getString(R.string.nexus_stopped),
+                        marks = emptyList(),
+                        pending = null, countdown = null,
+                        note = "",
+                    )
+                }
+            }
+            Quick.CLOSE -> stopSelf()
+            Quick.HOME, Quick.BACK, Quick.SCROLL_DOWN, Quick.SCROLL_UP -> {
+                // Senza le mani la richiesta va al modello, che spiega come fare.
+                if (hands == null) return ask(text, typed = typed)
+                val action = when (quick) {
+                    Quick.HOME -> GuideAction(ActType.HOME)
+                    Quick.BACK -> GuideAction(ActType.BACK)
+                    Quick.SCROLL_UP -> GuideAction(ActType.SCROLL, direction = "up")
+                    else -> GuideAction(ActType.SCROLL, direction = "down")
+                }
+                turn?.cancel()
+                followUp?.cancel()
+                pendingAction = null
+                turn = scope.launch {
+                    if (typed) delay(KEYBOARD_DELAY_MS)
+                    overlay?.update {
+                        it.copy(status = GuideStatus.ACTING, caption = describe(action), marks = emptyList(), pending = null, countdown = null, note = "")
+                    }
+                    val failure = act(hands, action)
+                    overlay?.update { it.copy(status = GuideStatus.IDLE, caption = failure ?: describe(action)) }
+                }
+            }
+            null -> ask(text, typed = typed)
+        }
+    }
+
     /** «Fai tu»: la mossa in attesa si esegue, e poi si guarda di nuovo. */
     private fun confirm() {
         val action = pendingAction ?: return
         pendingAction = null
         followUp?.cancel()
-        overlay?.update { it.copy(pending = null, sensitive = false) }
+        overlay?.update { it.copy(pending = null, countdown = null, sensitive = false) }
         turn?.cancel()
         turn = scope.launch { perform(action) }
     }
 
-    /** «Lo faccio io»: i segni restano, e quando l'utente tocca si va avanti. */
+    /** «Lo faccio io» (o «Annulla» durante il conto alla rovescia): i segni restano. */
     private fun decline() {
+        turn?.cancel()
         pendingAction = null
-        overlay?.update { it.copy(pending = null, sensitive = false, note = getString(R.string.nexus_your_turn)) }
+        overlay?.update { it.copy(pending = null, countdown = null, sensitive = false, note = getString(R.string.nexus_your_turn)) }
     }
 
     private fun closeCard() {
         pendingAction = null
-        overlay?.update { it.copy(caption = "", pending = null, sensitive = false, note = "") }
+        overlay?.update { it.copy(caption = "", pending = null, countdown = null, sensitive = false, note = "") }
     }
 
     private fun ask(question: String, automatic: Boolean = false, typed: Boolean = false) {
@@ -291,6 +356,9 @@ class ScreenGuideService : Service() {
         if (!automatic) {
             goal = question
             step = 0
+            misses = 0
+            missAt = null
+            lastTap = null
         }
         pendingAction = null
         turn = scope.launch {
@@ -310,7 +378,7 @@ class ScreenGuideService : Service() {
                     status = GuideStatus.THINKING,
                     caption = if (automatic) getString(R.string.guide_looking) else "«$question»",
                     marks = emptyList(),
-                    pending = null,
+                    pending = null, countdown = null,
                     sensitive = false,
                     note = if (step > 0) getString(R.string.nexus_step, step) else "",
                 )
@@ -319,8 +387,16 @@ class ScreenGuideService : Service() {
             shown.hide()
             // Dopo una domanda scritta la tastiera sta ancora scendendo: la si aspetta.
             delay(if (typed) KEYBOARD_DELAY_MS else CAPTURE_DELAY_MS)
+            val (sw, sh, _) = screenSize()
+            // Gli elementi numerati, letti nello stesso istante della foto.
+            val snapshot = NexusHands.instance?.let { hands ->
+                withContext(Dispatchers.Default) { runCatching { hands.snapshot(sw, sh) }.getOrNull() }
+            }
             val frame = withContext(Dispatchers.Default) { capture?.frame() }
             shown.reveal()
+            val elements = snapshot?.elements.orEmpty()
+            elementNodes = snapshot?.nodes.orEmpty()
+            checkLastTap(ScreenElement.fingerprint(elements))
             if (frame == null) {
                 say(getString(R.string.guide_no_frame))
                 return@launch
@@ -330,12 +406,15 @@ class ScreenGuideService : Service() {
                 say(getString(R.string.guide_protected))
                 return@launch
             }
-            val image = withContext(Dispatchers.Default) { ScreenCapture.dataUrl(frame).also { frame.recycle() } }
+            val image = withContext(Dispatchers.Default) {
+                val numbered = ScreenCapture.annotate(frame, elements)
+                ScreenCapture.dataUrl(numbered).also { numbered.recycle() }
+            }
             val tag = UsageTag(conversationId = null, kind = UsageKind.GUIDE) { charge ->
                 charge.costUsd?.let { spent += it }
             }
             val reply = runCatching {
-                withContext(tag) { guide.ask(seat, question, image, history, mode = effective) }
+                withContext(tag) { guide.ask(seat, question, image, history, mode = effective, elements = elements) }
             }.getOrElse { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 say(getString(R.string.guide_failed, (error.message ?: error.javaClass.simpleName).take(160)))
@@ -351,6 +430,24 @@ class ScreenGuideService : Service() {
                 caption += "\n\n" + getString(R.string.nexus_no_hands)
             }
             val action = reply.action
+            // Due tocchi a vuoto nello stesso punto: al terzo ci si ferma invece di insistere.
+            if (action != null && repeatsMiss(action)) {
+                step = 0
+                misses = 0
+                missAt = null
+                shown.update {
+                    it.copy(
+                        status = GuideStatus.IDLE,
+                        caption = getString(R.string.nexus_tap_guard),
+                        marks = reply.marks,
+                        pending = null, countdown = null,
+                        note = "",
+                        screenWidth = w,
+                        screenHeight = h,
+                    )
+                }
+                return@launch
+            }
             shown.update {
                 it.copy(
                     status = GuideStatus.IDLE,
@@ -369,14 +466,59 @@ class ScreenGuideService : Service() {
                 if (reply.done) step = 0
                 return@launch
             }
-            if (effective == NexusMode.AUTO && !reply.sensitive) {
-                // Un attimo per far vedere dove sta per toccare, poi tocca.
-                delay(PREVIEW_MS)
-                perform(action)
-            } else {
-                pendingAction = action
+            when {
+                effective == NexusMode.AUTO && !reply.sensitive -> {
+                    // Un attimo per far vedere dove sta per toccare, poi tocca.
+                    delay(PREVIEW_MS)
+                    perform(action)
+                }
+                effective == NexusMode.AUTO && settings.nexusCountdown -> countdown(action)
+                else -> pendingAction = action
             }
         }
+    }
+
+    /**
+     * In autonomia, una mossa delicata parte dopo tre secondi: c'è il tempo di
+     * leggerla e di annullarla, o di farla partire subito.
+     */
+    private suspend fun countdown(action: GuideAction) {
+        pendingAction = action
+        val move = describe(action)
+        for (left in COUNTDOWN_S downTo 1) {
+            overlay?.update { it.copy(pending = move, sensitive = true, countdown = left) }
+            delay(1000)
+        }
+        pendingAction = null
+        overlay?.update { it.copy(pending = null, sensitive = false, countdown = null) }
+        perform(action)
+    }
+
+    /** Dopo un tocco, se lo schermo è identico a prima, il tocco non è servito. */
+    private fun checkLastTap(print: Int?) {
+        screenPrint = print
+        val tap = lastTap ?: return
+        lastTap = null
+        if (print == null || print != tap.third) {
+            misses = 0
+            missAt = null
+            return
+        }
+        val here = tap.first to tap.second
+        misses = if (missAt?.let { near(it, here) } == true) misses + 1 else 1
+        missAt = here
+    }
+
+    private fun repeatsMiss(action: GuideAction): Boolean {
+        if (misses < 2 || (action.type != ActType.TAP && action.type != ActType.LONG_PRESS)) return false
+        val target = action.target ?: return false
+        return missAt?.let { near(it, target.centerX to target.centerY) } == true
+    }
+
+    private fun near(a: Pair<Float, Float>, b: Pair<Float, Float>): Boolean {
+        val dx = a.first - b.first
+        val dy = a.second - b.second
+        return dx * dx + dy * dy < NEAR * NEAR
     }
 
     /**
@@ -386,7 +528,7 @@ class ScreenGuideService : Service() {
     private suspend fun perform(action: GuideAction) {
         val hands = NexusHands.instance
         if (hands == null) {
-            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.nexus_no_hands), pending = null) }
+            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.nexus_no_hands), pending = null, countdown = null) }
             return
         }
         step++
@@ -397,6 +539,15 @@ class ScreenGuideService : Service() {
         }
         overlay?.update {
             it.copy(status = GuideStatus.ACTING, note = describe(action) + " · " + getString(R.string.nexus_step, step))
+        }
+        // I tasti di una tastiera o di un tastierino cambiano poco lo schermo: lì il freno non serve.
+        val target = action.target
+        lastTap = if (target != null && screenPrint != null &&
+            (action.type == ActType.TAP || action.type == ActType.LONG_PRESS) && action.label.trim().length > 1
+        ) {
+            Triple(target.centerX, target.centerY, screenPrint!!)
+        } else {
+            null
         }
         val failure = act(hands, action)
         if (failure != null) {
@@ -421,13 +572,18 @@ class ScreenGuideService : Service() {
             return when (action.type) {
                 ActType.TAP, ActType.LONG_PRESS -> {
                     val target = action.target ?: return getString(R.string.nexus_act_failed)
-                    if (hands.tap(x(target), y(target), long = action.type == ActType.LONG_PRESS)) {
-                        null
-                    } else {
-                        getString(R.string.nexus_act_failed)
+                    val node = action.element?.let { elementNodes[it] }
+                    when {
+                        hands.tap(x(target), y(target), long = action.type == ActType.LONG_PRESS) -> null
+                        // Il gesto non è partito: si prova col clic dell'accessibilità.
+                        action.type == ActType.TAP && node != null && hands.click(node) -> null
+                        else -> getString(R.string.nexus_act_failed)
                     }
                 }
                 ActType.TYPE -> {
+                    // Il campo indicato col numero si riempie direttamente, senza toccarlo.
+                    val node = action.element?.let { elementNodes[it] }
+                    if (node != null && hands.typeInto(node, action.text, action.submit)) return null
                     action.target?.let {
                         hands.tap(x(it), y(it))
                         delay(FOCUS_MS)
@@ -510,7 +666,7 @@ class ScreenGuideService : Service() {
     }
 
     private fun say(text: String) {
-        overlay?.update { it.copy(status = GuideStatus.IDLE, caption = text, marks = emptyList(), pending = null, note = "") }
+        overlay?.update { it.copy(status = GuideStatus.IDLE, caption = text, marks = emptyList(), pending = null, countdown = null, note = "") }
         voice(text)
     }
 
@@ -630,6 +786,8 @@ class ScreenGuideService : Service() {
         private const val QUIET_MS = 900L
         private const val SCROLL_SPAN = 0.45f
         private const val MAX_STEPS = 25
+        private const val COUNTDOWN_S = 3
+        private const val NEAR = 0.05f
 
         private val running = MutableStateFlow(false)
 

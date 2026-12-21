@@ -452,4 +452,11 @@
     <string name="nexus_act_wait">Aspetto che la schermata carichi</string>
     <string name="nexus_hands_label">NEXUS di GUZZOBOT</string>
     <string name="nexus_hands_description">Permette a NEXUS, l\'agente sullo schermo di GUZZOBOT, di toccare, scrivere e scorrere per te quando glielo chiedi. Lavora solo mentre NEXUS è avviato, una mossa alla volta, e chiede il tuo sì prima delle azioni delicate. Non legge lo schermo in sottofondo.</string>
+    <string name="nexus_countdown">Conto alla rovescia per le mosse delicate</string>
+    <string name="nexus_countdown_why">Prima di inviare, pagare, pubblicare o cancellare, NEXUS aspetta 3 secondi invece di chiederti il sì: puoi annullare o farlo subito. Spento, chiede sempre conferma.</string>
+    <string name="nexus_now">Fai ora</string>
+    <string name="nexus_cancel">Annulla</string>
+    <string name="nexus_in_seconds">%1$s tra %2$d s</string>
+    <string name="nexus_tap_guard">Ho toccato due volte qui senza che cambiasse niente: mi fermo invece di insistere. Fallo tu o dimmi un\'altra strada.</string>
+    <string name="nexus_how_quick">Comandi al volo, subito e gratis: «stop», «indietro», «home», «scorri giù», «scorri su», «chiudi NEXUS».</string>
 </resources>

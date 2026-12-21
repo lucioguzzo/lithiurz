@@ -5,11 +5,13 @@ import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.lucio.guzzobot.data.guide.ScreenElement
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -17,8 +19,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  * Le mani di NEXUS: il servizio di accessibilità che tocca, scrive e scorre.
  *
  * Non ascolta gli eventi e non legge lo schermo per conto suo: resta fermo
- * finché NEXUS, avviato dall'utente, non gli chiede una mossa. Il contenuto
- * delle finestre lo guarda solo per trovare il campo in cui scrivere.
+ * finché NEXUS, avviato dall'utente, non gli chiede una mossa o l'elenco
+ * degli elementi visibili, nell'istante in cui fotografa lo schermo.
  */
 class NexusHands : AccessibilityService() {
 
@@ -39,6 +41,139 @@ class NexusHands : AccessibilityService() {
     override fun onDestroy() {
         instance = null
         super.onDestroy()
+    }
+
+    /** Gli elementi visibili, numerati, e i nodi che li rappresentano. */
+    class Snapshot(val elements: List<ScreenElement>, val nodes: Map<Int, AccessibilityNodeInfo>)
+
+    /**
+     * Legge la finestra in primo piano: pulsanti, campi, interruttori e testi
+     * visibili, con il loro riquadro. I campi password non dicono il contenuto.
+     */
+    fun snapshot(width: Int, height: Int): Snapshot {
+        val root = rootInActiveWindow ?: return Snapshot(emptyList(), emptyMap())
+        if (width <= 0 || height <= 0) return Snapshot(emptyList(), emptyMap())
+        val found = ArrayList<Pair<Candidate, AccessibilityNodeInfo>>()
+        walk(root, 0, width, height, found)
+        // Troppi elementi costano e confondono: prima si lasciano i testi semplici.
+        val kept = if (found.size <= MAX_ELEMENTS) {
+            found
+        } else {
+            val interactive = found.filter { it.first.interactive }
+            if (interactive.size >= MAX_ELEMENTS) {
+                interactive.take(MAX_ELEMENTS)
+            } else {
+                val room = MAX_ELEMENTS - interactive.size
+                val texts = found.filter { !it.first.interactive }.take(room).toSet()
+                found.filter { it.first.interactive || it in texts }
+            }
+        }
+        val elements = ArrayList<ScreenElement>(kept.size)
+        val nodes = HashMap<Int, AccessibilityNodeInfo>(kept.size)
+        kept.forEachIndexed { index, (c, node) ->
+            val id = index + 1
+            elements += ScreenElement(
+                id = id,
+                role = c.role,
+                label = c.label,
+                left = c.bounds.left / width.toFloat(),
+                top = c.bounds.top / height.toFloat(),
+                right = c.bounds.right / width.toFloat(),
+                bottom = c.bounds.bottom / height.toFloat(),
+            )
+            nodes[id] = node
+        }
+        return Snapshot(elements, nodes)
+    }
+
+    private data class Candidate(val role: String, val label: String, val bounds: Rect, val interactive: Boolean)
+
+    private fun walk(
+        node: AccessibilityNodeInfo,
+        depth: Int,
+        width: Int,
+        height: Int,
+        out: MutableList<Pair<Candidate, AccessibilityNodeInfo>>,
+    ) {
+        if (!node.isVisibleToUser || depth > MAX_DEPTH || out.size > MAX_SCAN) return
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (!bounds.intersect(0, 0, width, height)) return
+        val interactive = node.isClickable || node.isLongClickable || node.isEditable || node.isCheckable
+        val own = ownText(node)
+        val small = bounds.width() < MIN_SIDE_PX || bounds.height() < MIN_SIDE_PX
+        val huge = bounds.width() * bounds.height() > width * height * 0.85f
+        if (!small && !huge && (interactive || (own.isNotEmpty() && node.childCount == 0))) {
+            val label = own.ifEmpty { if (interactive) childText(node) else "" }
+            val role = when {
+                node.isEditable -> "campo"
+                node.isCheckable -> if (node.isChecked) "interruttore acceso" else "interruttore spento"
+                interactive -> "pulsante"
+                else -> "testo"
+            }
+            // Un figlio con lo stesso riquadro del genitore già preso non aggiunge niente.
+            if (out.none { it.first.bounds == bounds }) {
+                out += Candidate(role, label, Rect(bounds), interactive) to node
+            }
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            walk(child, depth + 1, width, height, out)
+        }
+    }
+
+    private fun ownText(node: AccessibilityNodeInfo): String {
+        val raw = when {
+            node.isPassword -> "••••"
+            node.isEditable -> listOfNotNull(
+                node.hintText?.toString()?.takeIf { it.isNotBlank() },
+                node.text?.toString()?.takeIf { it.isNotBlank() && it != node.hintText?.toString() }?.let { "= $it" },
+            ).joinToString(" ")
+            else -> node.text?.toString()?.takeIf { it.isNotBlank() } ?: node.contentDescription?.toString().orEmpty()
+        }
+        return clean(raw)
+    }
+
+    /** Il nome di un pulsante senza testo proprio: i primi testi dentro. */
+    private fun childText(node: AccessibilityNodeInfo, depth: Int = 0, found: MutableList<String> = ArrayList()): String {
+        if (depth > 3 || found.size >= 2) return found.joinToString(" · ")
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (!child.isVisibleToUser) continue
+            val text = clean(child.text?.toString() ?: child.contentDescription?.toString().orEmpty())
+            if (text.isNotEmpty()) found += text else childText(child, depth + 1, found)
+            if (found.size >= 2) break
+        }
+        return found.joinToString(" · ").take(MAX_LABEL)
+    }
+
+    private fun clean(text: String) = text.replace(Regex("""\s+"""), " ").trim().take(MAX_LABEL)
+
+    /** Scrive direttamente in un campo indicato (dall'elenco), senza dover toccare prima. */
+    fun typeInto(node: AccessibilityNodeInfo, text: String, submit: Boolean): Boolean {
+        if (!node.refresh() || !node.isEditable) return false
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        val written = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (written && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        }
+        return written
+    }
+
+    /** Un clic «da accessibilità»: serve se il tocco col dito non è riuscito a partire. */
+    fun click(node: AccessibilityNodeInfo): Boolean {
+        if (!node.refresh()) return false
+        var current: AccessibilityNodeInfo? = node
+        var hops = 0
+        while (current != null && hops < 4) {
+            if (current.isClickable) return current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            current = current.parent
+            hops++
+        }
+        return false
     }
 
     /** Un tocco (o una pressione lunga) nel punto dato, in pixel dello schermo. */
@@ -112,6 +247,10 @@ class NexusHands : AccessibilityService() {
         private const val LONG_PRESS_MS = 750L
         private const val SWIPE_MS = 380L
         private const val MAX_DEPTH = 40
+        private const val MAX_ELEMENTS = 60
+        private const val MAX_SCAN = 400
+        private const val MAX_LABEL = 40
+        private const val MIN_SIDE_PX = 8
 
         /** Il servizio acceso e collegato, se l'utente l'ha attivato in Accessibilità. */
         @Volatile

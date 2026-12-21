@@ -430,6 +430,8 @@ data class AppSettings(
     val nexusMode: String = "ask",
     /** NEXUS risponde per scritto; con questo legge anche ad alta voce. */
     val nexusSpeak: Boolean = false,
+    /** In autonomia, le mosse delicate partono dopo 3 secondi annullabili invece di aspettare il sì. */
+    val nexusCountdown: Boolean = false,
 ) {
     val activeProvider: Provider?
         get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()

@@ -119,6 +119,8 @@ data class GuideUi(
     val pending: String? = null,
     /** La mossa in attesa è delicata (soldi, messaggi, cancellazioni). */
     val sensitive: Boolean = false,
+    /** I secondi che mancano a una mossa delicata in autonomia; null se si aspetta il sì. */
+    val countdown: Int? = null,
     /** La riga piccola in fondo al pop-up: il passo, come fermarlo. */
     val note: String = "",
     val marks: List<Mark> = emptyList(),
@@ -578,8 +580,13 @@ internal fun NexusCard(
                 )
             }
             ui.pending?.let { move ->
+                val seconds = ui.countdown
                 Text(
-                    text = if (ui.sensitive) stringResource(R.string.nexus_sensitive) + "\n→ " + move else "→ $move",
+                    text = when {
+                        seconds != null -> "→ " + stringResource(R.string.nexus_in_seconds, move, seconds)
+                        ui.sensitive -> stringResource(R.string.nexus_sensitive) + "\n→ " + move
+                        else -> "→ $move"
+                    },
                     color = if (ui.sensitive) GuideOverlay.ALERT else GuideOverlay.CYAN,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -597,9 +604,17 @@ internal fun NexusCard(
                             containerColor = if (ui.sensitive) GuideOverlay.ALERT else GuideOverlay.LIME,
                             contentColor = Color(0xFF0E1512),
                         ),
-                    ) { Text(stringResource(R.string.nexus_do_it), fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text(
+                            stringResource(if (seconds != null) R.string.nexus_now else R.string.nexus_do_it),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                     TextButton(onClick = onDecline) {
-                        Text(stringResource(R.string.nexus_ill_do), color = Color.White.copy(alpha = 0.8f))
+                        Text(
+                            stringResource(if (seconds != null) R.string.nexus_cancel else R.string.nexus_ill_do),
+                            color = Color.White.copy(alpha = 0.8f),
+                        )
                     }
                 }
             }

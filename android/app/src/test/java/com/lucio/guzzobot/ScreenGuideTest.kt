@@ -4,6 +4,10 @@ import com.lucio.guzzobot.data.guide.ActType
 import com.lucio.guzzobot.data.guide.GuideAction
 import com.lucio.guzzobot.data.guide.MarkShape
 import com.lucio.guzzobot.data.guide.NexusMode
+import com.lucio.guzzobot.data.guide.Quick
+import com.lucio.guzzobot.data.guide.QuickCommands
+import com.lucio.guzzobot.data.guide.ScreenElement
+import com.lucio.guzzobot.data.guide.Sensitive
 import com.lucio.guzzobot.data.guide.ScreenGuide
 import com.lucio.guzzobot.data.remote.ChatApi
 import kotlinx.serialization.json.Json
@@ -145,5 +149,82 @@ class ScreenGuideTest {
     fun `il prompt cambia con la modalita`() {
         assertTrue(ScreenGuide.system(NexusMode.AUTO).contains("\"action\""))
         assertTrue(ScreenGuide.system(NexusMode.GUIDE).contains("Non mettere \"action\""))
+    }
+
+    private val screen = listOf(
+        ScreenElement(1, "pulsante", "Wi-Fi", 0.1f, 0.30f, 0.9f, 0.36f),
+        ScreenElement(2, "campo", "Cerca", 0.1f, 0.05f, 0.9f, 0.10f),
+        ScreenElement(3, "pulsante", "Invia", 0.8f, 0.90f, 0.95f, 0.95f),
+    )
+
+    @Test
+    fun `il modello indica l'elemento col numero e il riquadro viene dall'elenco`() {
+        val reply = guide.parse(
+            """{"say":"Apro il Wi-Fi","marks":[{"type":"box","element":1}],"action":{"type":"tap","element":"1"}}""",
+            NexusMode.AUTO,
+            screen,
+        )
+        val action = reply.action!!
+        assertEquals(1, action.element)
+        assertEquals("Wi-Fi", action.label)
+        assertEquals(0.5f, action.target!!.centerX, 1e-4f)
+        assertEquals(0.33f, action.target!!.centerY, 1e-4f)
+        assertEquals(MarkShape.BOX, reply.marks.single().shape)
+        assertFalse(reply.sensitive)
+    }
+
+    @Test
+    fun `un numero che non esiste non diventa un tocco a caso`() {
+        assertNull(guide.parse("""{"say":"x","action":{"type":"tap","element":99}}""", NexusMode.AUTO, screen).action)
+    }
+
+    @Test
+    fun `scrivere nel campo indicato col numero`() {
+        val action = guide.parse(
+            """{"say":"Cerco","action":{"type":"type","element":2,"text":"meteo","submit":true}}""",
+            NexusMode.ASK,
+            screen,
+        ).action!!
+        assertEquals(ActType.TYPE, action.type)
+        assertEquals(2, action.element)
+        assertTrue(action.submit)
+    }
+
+    @Test
+    fun `il nome del pulsante basta a rendere delicata una mossa`() {
+        val reply = guide.parse(
+            """{"say":"Mando","action":{"type":"tap","element":3},"sensitive":false}""",
+            NexusMode.AUTO,
+            screen,
+        )
+        assertTrue(reply.sensitive)
+        listOf("Invia", "Paga ora", "Acquista", "Elimina chat", "Post", "Place order").forEach { assertTrue(it, Sensitive.matches(it)) }
+        listOf("Wi-Fi", "Impostazioni", "Ordina per data", "Posta", "Postazione").forEach { assertFalse(it, Sensitive.matches(it)) }
+    }
+
+    @Test
+    fun `l'impronta cambia se cambia lo schermo o lo stato di un interruttore`() {
+        val before = ScreenElement.fingerprint(screen)
+        assertEquals(before, ScreenElement.fingerprint(screen.map { it.copy() }))
+        val toggled = screen.map { if (it.id == 1) it.copy(role = "interruttore acceso") else it }
+        assertTrue(before != ScreenElement.fingerprint(toggled))
+        assertNull(ScreenElement.fingerprint(emptyList()))
+        assertEquals("[1] pulsante «Wi-Fi» [100,300,900,360]", screen[0].line())
+    }
+
+    @Test
+    fun `comandi al volo solo quando sono tutta la frase`() {
+        assertEquals(Quick.STOP, QuickCommands.match("Stop!"))
+        assertEquals(Quick.STOP, QuickCommands.match("Nexus, fermati"))
+        assertEquals(Quick.BACK, QuickCommands.match("torna indietro per favore"))
+        assertEquals(Quick.HOME, QuickCommands.match("Vai alla Home"))
+        assertEquals(Quick.SCROLL_DOWN, QuickCommands.match("scorri giù"))
+        assertEquals(Quick.SCROLL_DOWN, QuickCommands.match("scorri giu"))
+        assertEquals(Quick.SCROLL_UP, QuickCommands.match("Scroll up"))
+        assertEquals(Quick.CLOSE, QuickCommands.match("chiudi NEXUS"))
+        assertNull(QuickCommands.match("torna indietro e apri le impostazioni"))
+        assertNull(QuickCommands.match("come attivo il wi-fi"))
+        assertNull(QuickCommands.match("chiudi"))
+        assertNull(QuickCommands.match(""))
     }
 }

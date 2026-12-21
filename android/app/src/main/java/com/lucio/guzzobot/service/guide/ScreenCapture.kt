@@ -122,6 +122,41 @@ class ScreenCapture(private val projection: MediaProjection) {
     }
 
     companion object {
+        /**
+         * Disegna sullo screenshot il numero di ogni elemento, in un angolo del
+         * suo riquadro: così il modello lega l'elenco a quello che vede.
+         */
+        fun annotate(source: Bitmap, elements: List<com.lucio.guzzobot.data.guide.ScreenElement>): Bitmap {
+            if (elements.isEmpty()) return source
+            val bitmap = if (source.isMutable) source else source.copy(Bitmap.Config.ARGB_8888, true).also { source.recycle() }
+            val canvas = android.graphics.Canvas(bitmap)
+            val size = maxOf(16f, bitmap.width / 46f)
+            val text = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.BLACK
+                textSize = size
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+            val back = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(225, 182, 255, 41)
+            }
+            val outline = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(150, 182, 255, 41)
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = maxOf(1.5f, bitmap.width / 600f)
+            }
+            elements.forEach { e ->
+                val left = e.left * bitmap.width
+                val top = e.top * bitmap.height
+                canvas.drawRect(left, top, e.right * bitmap.width, e.bottom * bitmap.height, outline)
+                val label = e.id.toString()
+                val w = text.measureText(label) + size * 0.5f
+                val h = size * 1.15f
+                canvas.drawRoundRect(left, top, left + w, top + h, size * 0.3f, size * 0.3f, back)
+                canvas.drawText(label, left + size * 0.25f, top + size * 0.92f, text)
+            }
+            return bitmap
+        }
+
         /** Abbastanza per leggere i testi dei pulsanti, senza pagare pixel inutili. */
         const val MAX_SIDE = 1280
 

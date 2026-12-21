@@ -7,6 +7,7 @@ import com.lucio.guzzobot.data.model.Roles
 import com.lucio.guzzobot.data.remote.ApiMessage
 import com.lucio.guzzobot.data.remote.ChatApi
 import com.lucio.guzzobot.data.remote.Content
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -70,6 +71,65 @@ enum class NexusMode(val key: String) {
     }
 }
 
+/**
+ * Un elemento dello schermo letto dall'accessibilità di Android, numerato:
+ * il modello può dire «tocca il 12» invece di stimare le coordinate.
+ * Il riquadro è in frazioni dello schermo, come i segni.
+ */
+data class ScreenElement(
+    val id: Int,
+    val role: String,
+    val label: String,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    val centerX: Float get() = (left + right) / 2f
+    val centerY: Float get() = (top + bottom) / 2f
+
+    fun asMark(shape: MarkShape = MarkShape.CIRCLE, text: String = "") = Mark(shape, left, top, right, bottom, text)
+
+    /** La riga dell'elenco mandato al modello, con il riquadro in millesimi. */
+    fun line(): String {
+        fun g(v: Float) = (v * 1000).roundToInt()
+        val name = if (label.isBlank()) "" else " «$label»"
+        return "[$id] $role$name [${g(left)},${g(top)},${g(right)},${g(bottom)}]"
+    }
+
+    companion object {
+        /**
+         * L'impronta di una schermata: se dopo un tocco non cambia, il tocco
+         * non ha fatto niente. Lo stato di interruttori e caselle è nel ruolo.
+         */
+        fun fingerprint(elements: List<ScreenElement>): Int? =
+            if (elements.isEmpty()) {
+                null
+            } else {
+                elements.joinToString("|") {
+                    "${it.role}:${it.label}:${(it.left * 100).toInt()},${(it.top * 100).toInt()}"
+                }.hashCode()
+            }
+    }
+}
+
+/**
+ * Le mosse delicate riconosciute dal nome dell'elemento, anche quando il
+ * modello si scorda di segnarle: inviare, pagare, comprare, pubblicare,
+ * cancellare. Meglio una conferma di troppo che un messaggio partito.
+ */
+object Sensitive {
+    private val words = Regex(
+        """\b(invia|inviare|invio|send|paga|pagare|pagamento|pay|payment|acquista|acquisto|compra|buy|purchase|""" +
+            """checkout|elimina|eliminare|delete|cancella|rimuovi|remove|svuota|pubblica|publish|post|bonifico|""" +
+            """transfer|trasferisci|abbonati|subscribe|disinstalla|uninstall|ripristina|reset|formatta)\b|""" +
+            """conferma ordine|place order|order now|ordina ora""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun matches(label: String?): Boolean = !label.isNullOrBlank() && words.containsMatchIn(label)
+}
+
 /** Le mosse che NEXUS sa fare sullo schermo, una per turno. */
 enum class ActType { TAP, LONG_PRESS, TYPE, SCROLL, BACK, HOME, OPEN_APP, WAIT }
 
@@ -85,6 +145,8 @@ data class GuideAction(
     val app: String = "",
     val submit: Boolean = false,
     val label: String = "",
+    /** Il numero dell'elemento dell'elenco, quando il modello l'ha indicato così. */
+    val element: Int? = null,
 ) {
     /** Com'è andata, detto al modello nel turno dopo: solo testo, niente immagini. */
     fun summary(): String = buildString {
@@ -131,6 +193,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         history: List<GuideTurn> = emptyList(),
         app: String? = null,
         mode: NexusMode = NexusMode.GUIDE,
+        elements: List<ScreenElement> = emptyList(),
     ): GuideReply {
         val messages = buildList {
             add(ApiMessage(role = Roles.SYSTEM, content = Content.text(system(mode))))
@@ -141,6 +204,12 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             val prompt = buildString {
                 if (!app.isNullOrBlank()) append("App in primo piano: ").append(app).append("\n")
                 append("Domanda: ").append(question.trim())
+                if (elements.isNotEmpty()) {
+                    append("\n\nElementi sullo schermo letti da Android (numero, tipo, testo, riquadro in millesimi). ")
+                    append("I numeri sono disegnati anche sullo screenshot. Per un elemento di questo elenco usa ")
+                    append("\"element\": numero, nei segni e nelle mosse, invece del box; il box solo per ciò che non c'è.\n")
+                    elements.forEach { append(it.line()).append('\n') }
+                }
             }
             add(ApiMessage(role = Roles.USER, content = Content.parts(prompt, listOf(screenshotDataUrl))))
         }
@@ -151,20 +220,28 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             messages = messages,
             maxTokens = MAX_TOKENS,
         )
-        return parse(raw, mode)
+        return parse(raw, mode, elements)
     }
 
-    internal fun parse(raw: String, mode: NexusMode = NexusMode.GUIDE): GuideReply {
+    internal fun parse(
+        raw: String,
+        mode: NexusMode = NexusMode.GUIDE,
+        elements: List<ScreenElement> = emptyList(),
+    ): GuideReply {
+        val byId = elements.associateBy { it.id }
         val root = JsonBlock.extract(raw, json)
             // Niente JSON: si dice il testo così com'è, senza segni.
             ?: return GuideReply(say = SpeechText.clean(raw).trim().take(MAX_SAY).ifEmpty { FALLBACK })
         val say = (root["say"] as? JsonPrimitive)?.contentOrNull?.let(SpeechText::clean)?.trim().orEmpty()
         val marks = (root["marks"] as? JsonArray).orEmpty()
-            .mapNotNull { (it as? JsonObject)?.let(::mark) }
+            .mapNotNull { (it as? JsonObject)?.let { item -> mark(item, byId) } }
             .take(MAX_MARKS)
         val done = (root["done"] as? JsonPrimitive)?.booleanOrNull ?: false
-        val action = if (mode.acts) (root["action"] as? JsonObject)?.let(::action) else null
-        val sensitive = (root["sensitive"] as? JsonPrimitive)?.booleanOrNull ?: false
+        val action = if (mode.acts) (root["action"] as? JsonObject)?.let { action(it, byId) } else null
+        // Il modello può dimenticarsene: il nome del pulsante basta a chiedere conferma.
+        val sensitive = ((root["sensitive"] as? JsonPrimitive)?.booleanOrNull ?: false) ||
+            (action != null && action.type != ActType.TYPE && action.type != ActType.SCROLL &&
+                (Sensitive.matches(action.label) || Sensitive.matches(action.element?.let { byId[it]?.label })))
         // Un tocco senza un segno sopra non si capirebbe: lo si cerchia.
         val shown = if (action?.target != null && marks.isEmpty()) {
             listOf(action.target.copy(shape = MarkShape.CIRCLE, text = action.label))
@@ -181,7 +258,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
     }
 
     /** Una mossa dal JSON; quelle incomplete si scartano invece di tirare a indovinare. */
-    private fun action(item: JsonObject): GuideAction? {
+    private fun action(item: JsonObject, byId: Map<Int, ScreenElement>): GuideAction? {
         fun str(key: String) = (item[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         val type = when (str("type").lowercase().replace('-', '_').replace(' ', '_')) {
             "tap", "click", "press", "tocca" -> ActType.TAP
@@ -194,11 +271,13 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             "wait", "aspetta" -> ActType.WAIT
             else -> return null
         }
-        val target = if (item["box"] != null || item["x"] != null) mark(item) else null
+        val element = elementOf(item, byId)
+        val target = element?.asMark() ?: if (item["box"] != null || item["x"] != null) mark(item, byId) else null
         val label = str("label").replace(Regex("""\s+"""), " ").take(MAX_LABEL)
+            .ifBlank { element?.label?.take(MAX_LABEL).orEmpty() }
         val text = (item["text"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(MAX_TYPED)
         return when (type) {
-            ActType.TAP, ActType.LONG_PRESS -> target?.let { GuideAction(type, it, label = label) }
+            ActType.TAP, ActType.LONG_PRESS -> target?.let { GuideAction(type, it, label = label, element = element?.id) }
             ActType.TYPE -> text.takeIf { it.isNotBlank() }?.let {
                 GuideAction(
                     type,
@@ -206,6 +285,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
                     text = it,
                     submit = (item["submit"] as? JsonPrimitive)?.booleanOrNull ?: false,
                     label = label,
+                    element = element?.id,
                 )
             }
             ActType.SCROLL -> GuideAction(
@@ -225,7 +305,18 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
      * millesimi, che è la forma più affidabile, oppure un punto x, y; tutto il
      * resto si scarta invece di disegnare qualcosa a caso.
      */
-    private fun mark(item: JsonObject): Mark? {
+    /** «element»: 12 → l'elemento 12 dell'elenco, se esiste davvero. */
+    private fun elementOf(item: JsonObject, byId: Map<Int, ScreenElement>): ScreenElement? {
+        val id = (item["element"] as? JsonPrimitive)?.contentOrNull?.trim()?.removePrefix("[")?.removeSuffix("]")?.toIntOrNull()
+        return id?.let { byId[it] }
+    }
+
+    private fun mark(item: JsonObject, byId: Map<Int, ScreenElement> = emptyMap()): Mark? {
+        elementOf(item, byId)?.let { element ->
+            val text = (item["text"] as? JsonPrimitive)?.contentOrNull
+                ?.replace(Regex("""\s+"""), " ")?.trim()?.take(MAX_LABEL).orEmpty()
+            return element.asMark(MarkShape.of((item["type"] as? JsonPrimitive)?.contentOrNull), text)
+        }
         val box = (item["box"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
         val (x1, y1, x2, y2) = when {
             box != null && box.size == 4 -> box
@@ -289,7 +380,8 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             - Un passo alla volta.
             - Indica gli elementi con i segni. Le coordinate sono in millesimi dello screenshot:
               x da sinistra (0) a destra (1000), y dall'alto (0) in basso (1000). Per ogni
-              elemento dai il riquadro "box": [x1, y1, x2, y2], il più preciso possibile.
+              elemento dai il riquadro "box": [x1, y1, x2, y2], il più preciso possibile; se c'è
+              l'elenco numerato degli elementi, per quelli dell'elenco usa "element": numero.
             - Se quello che serve non è sullo schermo, non mettere segni a caso.
             - Non ripetere mai password, codici, numeri di carte o conti, anche se li vedi.
               Non chiedere mai credenziali.
@@ -311,9 +403,9 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             Puoi agire sul telefono: UNA mossa per turno, in "action". Dopo ogni mossa ricevi un
             nuovo screenshot e decidi la successiva. In "say" dici in poche parole cosa fai.
             Mosse:
-            - {"type": "tap", "box": [...], "label": "nome breve dell'elemento"}
-            - {"type": "long_press", "box": [...], "label": "..."}
-            - {"type": "type", "text": "testo da scrivere", "box": [campo, se non è già attivo], "submit": true se poi va inviato o cercato}
+            - {"type": "tap", "element": 12, "label": "nome breve dell'elemento"} (oppure "box": [...] se non è nell'elenco)
+            - {"type": "long_press", "element": 12, "label": "..."}
+            - {"type": "type", "text": "testo da scrivere", "element": campo (se non è già attivo), "submit": true se poi va inviato o cercato}
             - {"type": "scroll", "direction": "down|up|left|right"} (verso dove vuoi vedere altro contenuto)
             - {"type": "back"} · {"type": "home"}
             - {"type": "open_app", "app": "nome dell'app come appare sul telefono"}
@@ -328,7 +420,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             A obiettivo raggiunto: "action": null e "done": true.
 
             Rispondi SOLO con questo JSON:
-            {"say": "frase breve", "marks": [{"type": "circle|box|arrow|label", "box": [x1, y1, x2, y2], "text": "etichetta breve"}], "action": {"type": "tap", "box": [x1, y1, x2, y2], "label": "..."}, "sensitive": false, "done": false}
+            {"say": "frase breve", "marks": [{"type": "circle|box|arrow|label", "element": 12, "text": "etichetta breve"}], "action": {"type": "tap", "element": 12, "label": "..."}, "sensitive": false, "done": false}
         """.trimIndent()
     }
 }

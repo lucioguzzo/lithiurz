@@ -450,4 +450,11 @@
     <string name="nexus_act_wait">Waiting for the screen to load</string>
     <string name="nexus_hands_label">NEXUS by GUZZOBOT</string>
     <string name="nexus_hands_description">Lets NEXUS, GUZZOBOT\'s on-screen agent, tap, type and scroll for you when you ask. It works only while NEXUS is running, one move at a time, and asks you before delicate actions. It does not read the screen in the background.</string>
+    <string name="nexus_countdown">Countdown for delicate moves</string>
+    <string name="nexus_countdown_why">Before sending, paying, posting or deleting, NEXUS waits 3 seconds instead of asking: you can cancel or do it now. When off, it always asks.</string>
+    <string name="nexus_now">Do it now</string>
+    <string name="nexus_cancel">Cancel</string>
+    <string name="nexus_in_seconds">%1$s in %2$d s</string>
+    <string name="nexus_tap_guard">I tapped here twice and nothing changed: I\'m stopping instead of insisting. Do it yourself or tell me another way.</string>
+    <string name="nexus_how_quick">Instant commands, fast and free: “stop”, “back”, “home”, “scroll down”, “scroll up”, “close NEXUS”.</string>
 </resources>

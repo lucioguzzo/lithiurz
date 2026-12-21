@@ -143,7 +143,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                     modifier = Modifier.padding(top = 14.dp),
                 )
             }
-            listOf(R.string.guide_how_1, R.string.guide_how_2, R.string.guide_how_3).forEachIndexed { i, res ->
+            listOf(R.string.guide_how_1, R.string.nexus_how_quick, R.string.guide_how_2, R.string.guide_how_3).forEachIndexed { i, res ->
                 Text(
                     text = "${i + 1}.  " + stringResource(res),
                     style = MaterialTheme.typography.bodyMedium,
@@ -233,6 +233,22 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            }
+            if (mode == NexusMode.AUTO) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 12.dp, top = 6.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.nexus_countdown), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = stringResource(R.string.nexus_countdown_why),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = settings.nexusCountdown, onCheckedChange = { viewModel.setNexusCountdown(it) })
                 }
             }
             if (mode.acts && !handsOk) {

@@ -7,6 +7,26 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.3 — NEXUS più preciso e più prudente
+
+Quattro idee prese da [Stardive](https://github.com/DanielOu1208/stardive)
+(l'agente vocale open source per iPhone, Apache-2.0), riscritte per Android:
+
+- **Elementi numerati.** Con l'Accessibilità attiva, a ogni foto NEXUS legge
+  dalla schermata pulsanti, campi, interruttori e testi, li numera, disegna i
+  numeri sullo screenshot e manda l'elenco al modello: il modello dice «tocca il
+  12» invece di stimare le coordinate, e il riquadro esatto lo dà Android. I
+  campi si riempiono direttamente; i campi password non dicono il contenuto.
+- **Conto alla rovescia** (facoltativo, in autonomia): le mosse delicate partono
+  dopo 3 secondi, con «Annulla» e «Fai ora», invece di aspettare il sì. Una mossa
+  è delicata se lo dice il modello *o* se il pulsante si chiama Invia, Paga,
+  Acquista, Elimina, Pubblica e simili.
+- **Freno sui tocchi a vuoto.** Se due tocchi nello stesso punto lasciano lo
+  schermo identico, NEXUS si ferma prima del terzo invece di insistere.
+- **Comandi al volo**: «stop», «indietro», «home», «scorri giù», «scorri su»,
+  «chiudi NEXUS» si eseguono subito, senza chiamare il modello — istantanei e
+  gratis. Valgono solo se sono tutta la frase.
+
 ## Novità della 7.2 — NEXUS
 
 **NEXUS** è un agente che vive sopra le tue app. Lo chiami toccando la **G**, gli
@@ -75,7 +95,7 @@ per Android.
 
 ## Installare subito
 
-In `android/dist/guzzobot-7.2.apk` c'è l'APK già compilato: un file unico,
+In `android/dist/guzzobot-7.3.apk` c'è l'APK già compilato: un file unico,
 autosufficiente, firmato con la chiave di release del progetto. Scaricalo sul
 telefono, aprilo e consenti l'installazione da origini sconosciute. Richiede
 Android 8.0 o superiore.

@@ -2832,10 +2832,12 @@ class ChatViewModel(
 
     fun setNexusSpeak(value: Boolean) = viewModelScope.launch { settingsStore.setNexusSpeak(value) }
 
-    /** Una domanda tipica: uno screenshot (circa 1500 token), la storia breve e una risposta corta. */
+    fun setNexusCountdown(value: Boolean) = viewModelScope.launch { settingsStore.setNexusCountdown(value) }
+
+    /** Un passo tipico: uno screenshot (circa 1500 token), l'elenco degli elementi, la storia breve e una risposta corta. */
     fun guideCost(ref: ModelRef): Double? {
         val provider = settings.value.providers.firstOrNull { it.id == ref.providerId } ?: return null
-        return ledger.prices.estimate(provider.baseUrl, ref.model, 2_200, 180)
+        return ledger.prices.estimate(provider.baseUrl, ref.model, 3_000, 180)
     }
 
     /** Chi controlla: quello scelto, o un modello diverso da chi ha risposto. */
