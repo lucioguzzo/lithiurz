@@ -564,7 +564,8 @@ class ScreenGuideService : Service() {
                 }
                     ?: if (reply.done) "nessuna: obiettivo raggiunto" else "nessuna: aspetta l'utente",
             )
-            history += GuideTurn(question, reply.say + (reply.action?.let { " [${it.summary()}]" } ?: ""))
+            // Nella cronologia la risposta resta nello stesso JSON che si chiede al modello.
+            history += GuideTurn(question, reply.memory())
             if (history.size > 12) history.removeAt(0)
             val (w, h, _) = screenSize()
             var caption = reply.say

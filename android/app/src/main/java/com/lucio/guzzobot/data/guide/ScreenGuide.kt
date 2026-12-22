@@ -10,6 +10,7 @@ import com.lucio.guzzobot.data.remote.Content
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -174,7 +175,39 @@ data class GuideReply(
     val sensitive: Boolean = false,
     /** La risposta del modello così com'è arrivata: per il registro dei passi. */
     val raw: String = "",
-)
+) {
+    /**
+     * Come questo turno resta nella cronologia: lo stesso JSON che si chiede al
+     * modello. Se lo si ricordasse come testo libero, il modello lo imiterebbe e
+     * smetterebbe di mandare la mossa in JSON: diceva «apro Chrome» e non lo apriva.
+     * I numeri degli elementi non si tengono: valevano per uno schermo che non c'è più.
+     */
+    fun memory(): String = buildJsonObject {
+        put("say", JsonPrimitive(say))
+        val a = action
+        if (a == null) {
+            put("action", JsonNull)
+        } else {
+            put(
+                "action",
+                buildJsonObject {
+                    put("type", JsonPrimitive(a.type.name.lowercase()))
+                    when (a.type) {
+                        ActType.TAP, ActType.LONG_PRESS -> if (a.label.isNotBlank()) put("label", JsonPrimitive(a.label))
+                        ActType.TYPE -> {
+                            put("text", JsonPrimitive(a.text))
+                            if (a.submit) put("submit", JsonPrimitive(true))
+                        }
+                        ActType.SCROLL -> put("direction", JsonPrimitive(a.direction))
+                        ActType.OPEN_APP -> put("app", JsonPrimitive(a.app))
+                        else -> Unit
+                    }
+                },
+            )
+        }
+        put("done", JsonPrimitive(done))
+    }.toString()
+}
 
 /** Un turno passato, solo testo: le immagini vecchie costano e non servono. */
 data class GuideTurn(val question: String, val answer: String)
@@ -223,7 +256,37 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             messages = messages,
             maxTokens = MAX_TOKENS,
         )
-        return parse(raw, mode, elements)
+        val reply = parse(raw, mode, elements)
+        if (!needsRepair(raw, reply, mode)) return reply
+        // Ha annunciato una mossa senza metterla nel JSON (o ha risposto a parole):
+        // gliela si richiede una volta, sullo stesso schermo, senza mandare di nuovo l'immagine.
+        val retry = runCatching {
+            chatApi.complete(
+                baseUrl = seat.baseUrl,
+                apiKey = seat.apiKey,
+                model = seat.model,
+                messages = messages + listOf(
+                    ApiMessage(role = Roles.ASSISTANT, content = Content.text(raw.take(MAX_SAY * 2))),
+                    ApiMessage(role = Roles.USER, content = Content.text(REPAIR)),
+                ),
+                maxTokens = MAX_TOKENS,
+            )
+        }.getOrElse { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            return reply
+        }
+        val fixed = parse(retry, mode, elements)
+        if (fixed.action == null && !fixed.done) return reply.copy(raw = "$raw\n[riprova] $retry")
+        return fixed.copy(say = fixed.say.takeUnless { it == FALLBACK } ?: reply.say, raw = "$raw\n[riprova] $retry")
+    }
+
+    /** Il modello ha detto «faccio X» senza metterlo in "action", o non ha usato il JSON. */
+    internal fun needsRepair(raw: String, reply: GuideReply, mode: NexusMode): Boolean {
+        if (!mode.acts || reply.action != null || reply.done) return false
+        val say = reply.say.trim()
+        // Una domanda all'utente è una pausa voluta: si aspetta la risposta.
+        if (say.endsWith("?")) return false
+        return JsonBlock.extract(raw, json) == null || ANNOUNCES.containsMatchIn(say.lowercase())
     }
 
     internal fun parse(
@@ -233,8 +296,9 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
     ): GuideReply {
         val byId = elements.associateBy { it.id }
         val root = JsonBlock.extract(raw, json)
-            // Niente JSON: si dice il testo così com'è, senza segni.
-            ?: return GuideReply(say = SpeechText.clean(raw).trim().take(MAX_SAY).ifEmpty { FALLBACK })
+            // Niente JSON: si dice il testo così com'è, senza segni; se c'è una mossa
+            // tra parentesi quadre («[open_app Chrome]», «[tap "Amazon.it"]») la si prende.
+            ?: return plain(raw, mode, byId)
         val say = (root["say"] as? JsonPrimitive)?.contentOrNull?.let(SpeechText::clean)?.trim().orEmpty()
         val marks = (root["marks"] as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonObject)?.let { item -> mark(item, byId) } }
@@ -259,6 +323,14 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             sensitive = sensitive,
             raw = raw,
         )
+    }
+
+    private fun plain(raw: String, mode: NexusMode, byId: Map<Int, ScreenElement>): GuideReply {
+        val tag = if (mode.acts) TAG.findAll(raw).lastOrNull() else null
+        val action = tag?.groupValues?.get(1)?.let { textAction(it, byId) }
+        val say = SpeechText.clean(if (action != null) raw.replace(tag!!.value, "") else raw).trim().take(MAX_SAY)
+        val marks = action?.target?.let { listOf(it.copy(shape = MarkShape.CIRCLE, text = action.label)) }.orEmpty()
+        return GuideReply(say = say.ifEmpty { FALLBACK }, marks = marks, action = action, raw = raw)
     }
 
     /**
@@ -447,6 +519,15 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         private val TEXT_KEYS = listOf("text", "value", "content", "testo")
         private val BOX_KEYS = listOf("box", "bbox", "bounds", "rect", "coordinates")
         private val APP_KEYS = listOf("app", "app_name", "package", "name", "target")
+        private val TAG = Regex("""\[([a-z_]+(?:\s[^\]]*)?)]""")
+        private val ANNOUNCES = Regex(
+            """\b(apro|tocco|clicco|premo|scrivo|digito|cerco|scorro|vado|torno|seleziono|avvio|lancio|entro|""" +
+                """inserisco|faccio|tengo premuto|open|opening|tap|tapping|click|press|type|scroll|i'll|i will|let me)\b""",
+        )
+        private const val REPAIR = "Nella risposta manca la mossa. Rispondi di nuovo, SOLO con il JSON richiesto, " +
+            "senza testo fuori: la mossa che hai annunciato va in \"action\" come oggetto, per esempio " +
+            "{\"type\": \"tap\", \"element\": 12, \"label\": \"...\"} o {\"type\": \"open_app\", \"app\": \"Chrome\"}. " +
+            "Se invece stai aspettando l'utente, metti \"action\": null e fai la domanda in \"say\"."
         private val QUOTED = Regex("""["«“]([^"»”]+)["»”]""")
         private val NUMBER = Regex("""(\d{1,3})""")
         private val NUMBER_ONLY = Regex("""^\[?\s*(?:#|n\.?\s*|nr\.?\s*|no\.?\s*|num(?:ero)?\.?\s*|el(?:emento|ement)?\.?\s*)?(\d{1,3})\s*]?$""", RegexOption.IGNORE_CASE)
@@ -557,7 +638,8 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             ("action": null). Se una mossa non ha funzionato due volte, cambia strada o chiedi.
             A obiettivo raggiunto: "action": null e "done": true.
 
-            Rispondi SOLO con questo JSON:
+            Ogni tua risposta, in ogni turno e anche dopo molti turni, è SOLO questo JSON, senza
+            testo prima o dopo:
             {"say": "frase breve", "marks": [{"type": "circle|box|arrow|label", "element": 12, "text": "etichetta breve"}], "action": {"type": "tap", "element": 12, "label": "..."}, "sensitive": false, "done": false}
         """.trimIndent()
     }

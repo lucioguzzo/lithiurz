@@ -314,4 +314,42 @@ class ScreenGuideTest {
         assertEquals(Quick.MUTE, QuickCommands.match("Nexus, smetti di ascoltare per favore"))
         assertEquals(Quick.STOP, QuickCommands.match("basta"))
     }
+
+    @Test
+    fun `nella cronologia la risposta resta in JSON, non in testo libero`() {
+        val reply = guide.parse("""{"say":"Apro Chrome","action":{"type":"open_app","app":"Chrome"}}""", NexusMode.AUTO, snapseed)
+        val memory = reply.memory()
+        assertTrue(memory, memory.startsWith("{"))
+        assertFalse(memory, memory.contains("[open_app"))
+        assertNotNull(reply.raw, reply.action)
+        // Quello che resta in memoria si rilegge come la stessa mossa.
+        assertNotNull(memory, guide.parse(memory, NexusMode.AUTO, snapseed).action)
+        assertEquals("Chrome", guide.parse(memory, NexusMode.AUTO, snapseed).action!!.app)
+        val waiting = guide.parse("""{"say":"Quale foto?","action":null}""", NexusMode.AUTO, snapseed).memory()
+        assertTrue(waiting, waiting.contains("\"action\":null"))
+    }
+
+    @Test
+    fun `una risposta a parole con la mossa tra quadre si esegue lo stesso`() {
+        val chrome = guide.parse("Sì, apro Chrome e cerco su Amazon l'hard disk da 2 TB. [open_app Chrome]", NexusMode.AUTO, snapseed)
+        assertEquals(ActType.OPEN_APP, chrome.action!!.type)
+        assertEquals("Chrome", chrome.action!!.app)
+        assertFalse(chrome.say, chrome.say.contains("["))
+        val tap = guide.parse("Tocco Strumenti. [tap \"Strumenti\"]", NexusMode.AUTO, snapseed)
+        assertEquals(8, tap.action!!.element)
+        // In «indica e basta» resta solo il testo.
+        assertNull(guide.parse("Apro Chrome. [open_app Chrome]", NexusMode.GUIDE, snapseed).action)
+    }
+
+    @Test
+    fun `si richiede la mossa quando l'ha annunciata senza metterla`() {
+        fun check(raw: String) = guide.needsRepair(raw, guide.parse(raw, NexusMode.AUTO, snapseed), NexusMode.AUTO)
+        assertTrue(check("Apro la terza foto della griglia."))
+        assertTrue(check("""{"say":"Tocco il collegamento rapido Amazon.it per aprire il sito.","action":null}"""))
+        assertFalse(check("""{"say":"Quale foto vuoi modificare?","action":null}"""))
+        assertFalse(check("""{"say":"Fatto: la foto è in bianco e nero.","done":true}"""))
+        assertFalse(check("""{"say":"Apro Strumenti","action":{"type":"tap","element":8}}"""))
+        val raw = "Apro la terza foto."
+        assertFalse(guide.needsRepair(raw, guide.parse(raw, NexusMode.GUIDE, snapseed), NexusMode.GUIDE))
+    }
 }

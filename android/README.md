@@ -7,6 +7,18 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.4.1 — NEXUS non si limita più a dire cosa farebbe
+
+La causa vera del «dice "apro Chrome" e non lo apre»: i turni precedenti di NEXUS
+restavano nella cronologia come testo libero («… [open_app Chrome]»), il modello
+li imitava e smetteva di rispondere col JSON che contiene la mossa. Ora:
+
+- la cronologia conserva ogni turno nello stesso JSON che si chiede al modello;
+- se il modello annuncia una mossa senza metterla in `action` (o risponde a
+  parole), NEXUS gliela richiede una volta sullo stesso schermo, senza rimandare
+  l'immagine;
+- una mossa scritta tra parentesi quadre in una risposta a parole si esegue lo stesso.
+
 ## Novità della 7.4 — NEXUS ascolta mentre lavora e fa quello che dice
 
 - **Ascolto continuo.** Dopo il primo tocco della G il microfono resta aperto
