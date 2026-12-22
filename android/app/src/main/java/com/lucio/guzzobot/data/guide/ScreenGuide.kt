@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 
@@ -171,6 +172,8 @@ data class GuideReply(
     val action: GuideAction? = null,
     /** Spende, invia, cancella, pubblica: serve sempre il sì dell'utente. */
     val sensitive: Boolean = false,
+    /** La risposta del modello così com'è arrivata: per il registro dei passi. */
+    val raw: String = "",
 )
 
 /** Un turno passato, solo testo: le immagini vecchie costano e non servono. */
@@ -237,7 +240,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             .mapNotNull { (it as? JsonObject)?.let { item -> mark(item, byId) } }
             .take(MAX_MARKS)
         val done = (root["done"] as? JsonPrimitive)?.booleanOrNull ?: false
-        val action = if (mode.acts) (root["action"] as? JsonObject)?.let { action(it, byId) } else null
+        val action = if (mode.acts) actionOf(root, byId) else null
         // Il modello può dimenticarsene: il nome del pulsante basta a chiedere conferma.
         val sensitive = ((root["sensitive"] as? JsonPrimitive)?.booleanOrNull ?: false) ||
             (action != null && action.type != ActType.TYPE && action.type != ActType.SCROLL &&
@@ -254,46 +257,103 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             done = done && action == null,
             action = action,
             sensitive = sensitive,
+            raw = raw,
         )
+    }
+
+    /**
+     * La mossa, dovunque il modello l'abbia messa: «action» come oggetto (la
+     * forma chiesta), come stringa («tap 8»), come elenco «actions» (si prende
+     * la prima), o con un altro nome. Meglio capire una forma un po' storta
+     * che dire «tocco Strumenti» e poi restare fermi.
+     */
+    private fun actionOf(root: JsonObject, byId: Map<Int, ScreenElement>): GuideAction? {
+        for (key in ACTION_KEYS) {
+            when (val value = root[key]) {
+                is JsonObject -> action(value, byId)?.let { return it }
+                is JsonArray -> value.firstOrNull()?.let { first ->
+                    when (first) {
+                        is JsonObject -> action(first, byId)
+                        is JsonPrimitive -> first.contentOrNull?.let { textAction(it, byId) }
+                        else -> null
+                    }
+                }?.let { return it }
+                is JsonPrimitive -> value.contentOrNull?.let { textAction(it, byId) }?.let { return it }
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    /** «tap 8», «tocca [8]», «type "ciao"», «open Snapseed», «scroll down», «back». */
+    private fun textAction(text: String, byId: Map<Int, ScreenElement>): GuideAction? {
+        val t = text.trim()
+        if (t.isEmpty() || t.equals("null", true) || t.equals("none", true)) return null
+        val words = t.replace(Regex("""[(),:\[\]]"""), " ").trim().split(Regex("""\s+"""))
+        for (n in minOf(3, words.size) downTo 1) {
+            val verb = words.take(n).joinToString("_")
+            val type = typeOf(verb) ?: continue
+            val rest = words.drop(n).joinToString(" ")
+                .replace(Regex("""^(on|the|su|sul|sulla|sullo|il|la|lo)\s+""", RegexOption.IGNORE_CASE), "")
+                .trim().trim('"', '\'', '«', '»', '“', '”')
+            val quoted = QUOTED.find(t)?.groupValues?.get(1)
+            val number = NUMBER.find(rest)?.groupValues?.get(1)
+            val item = buildJsonObject {
+                put("type", JsonPrimitive(verb))
+                when (type) {
+                    ActType.TAP, ActType.LONG_PRESS ->
+                        if (number != null) put("element", JsonPrimitive(number)) else put("label", JsonPrimitive(rest))
+                    ActType.TYPE -> put("text", JsonPrimitive(quoted ?: rest))
+                    ActType.SCROLL -> put("direction", JsonPrimitive(rest.lowercase()))
+                    ActType.OPEN_APP -> put("app", JsonPrimitive(quoted ?: rest))
+                    else -> Unit
+                }
+            }
+            return action(item, byId)
+        }
+        return null
     }
 
     /** Una mossa dal JSON; quelle incomplete si scartano invece di tirare a indovinare. */
     private fun action(item: JsonObject, byId: Map<Int, ScreenElement>): GuideAction? {
         fun str(key: String) = (item[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-        val type = when (str("type").lowercase().replace('-', '_').replace(' ', '_')) {
-            "tap", "click", "press", "tocca" -> ActType.TAP
-            "long_press", "longpress", "hold" -> ActType.LONG_PRESS
-            "type", "write", "input", "text", "scrivi" -> ActType.TYPE
-            "scroll", "swipe", "scorri" -> ActType.SCROLL
-            "back", "indietro" -> ActType.BACK
-            "home" -> ActType.HOME
-            "open_app", "open", "launch", "apri" -> ActType.OPEN_APP
-            "wait", "aspetta" -> ActType.WAIT
-            else -> return null
-        }
+        val verb = TYPE_KEYS.map(::str).firstOrNull { it.isNotEmpty() }.orEmpty()
+        val type = typeOf(verb) ?: return null
+        // «"target": "Strumenti"», o per un tocco «"text": "Strumenti"»: anche quello è un nome.
+        val nameKeys = LABEL_KEYS + listOf("target", "element") +
+            if (type == ActType.TAP || type == ActType.LONG_PRESS) listOf("text") else emptyList()
+        val label = nameKeys.map(::str).firstOrNull { it.isNotEmpty() && NUMBER_ONLY.matchEntire(it) == null && it.toIntOrNull() == null }
+            .orEmpty().replace(Regex("""\s+"""), " ").take(MAX_LABEL)
+        // Il numero, oppure, se manca, l'elemento che si chiama come l'etichetta.
         val element = elementOf(item, byId)
-        val target = element?.asMark() ?: if (item["box"] != null || item["x"] != null) mark(item, byId) else null
-        val label = str("label").replace(Regex("""\s+"""), " ").take(MAX_LABEL)
-            .ifBlank { element?.label?.take(MAX_LABEL).orEmpty() }
-        val text = (item["text"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(MAX_TYPED)
+            ?: if (type == ActType.TAP || type == ActType.LONG_PRESS || type == ActType.TYPE) byLabel(label, byId) else null
+        val target = element?.asMark() ?: if (BOX_KEYS.any { item[it] != null } || item["x"] != null) mark(item, byId) else null
+        val shownLabel = label.ifBlank { element?.label?.take(MAX_LABEL).orEmpty() }
+        val text = TEXT_KEYS.firstNotNullOfOrNull { (item[it] as? JsonPrimitive)?.contentOrNull }.orEmpty().take(MAX_TYPED)
+        // «scroll_down», «swipe_up»: la direzione nel nome della mossa.
+        val direction = str("direction").lowercase().takeIf { it in DIRECTIONS }
+            ?: DIRECTIONS.firstOrNull { verb.lowercase().endsWith(it) }
+            ?: DIRECTION_WORDS.entries.firstOrNull { str("direction").lowercase().startsWith(it.key) }?.value
         return when (type) {
-            ActType.TAP, ActType.LONG_PRESS -> target?.let { GuideAction(type, it, label = label, element = element?.id) }
+            ActType.TAP, ActType.LONG_PRESS -> target?.let { GuideAction(type, it, label = shownLabel, element = element?.id) }
             ActType.TYPE -> text.takeIf { it.isNotBlank() }?.let {
                 GuideAction(
                     type,
                     target,
                     text = it,
-                    submit = (item["submit"] as? JsonPrimitive)?.booleanOrNull ?: false,
-                    label = label,
+                    submit = (item["submit"] as? JsonPrimitive)?.booleanOrNull
+                        ?: (item["enter"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                    label = shownLabel,
                     element = element?.id,
                 )
             }
             ActType.SCROLL -> GuideAction(
                 type,
                 target,
-                direction = str("direction").lowercase().takeIf { it in DIRECTIONS } ?: "down",
+                direction = direction ?: "down",
             )
-            ActType.OPEN_APP -> str("app").ifBlank { label }.takeIf { it.isNotBlank() }?.let {
+            ActType.OPEN_APP -> APP_KEYS.map(::str).firstOrNull { it.isNotEmpty() }.orEmpty().ifBlank { label }
+                .takeIf { it.isNotBlank() }?.let {
                 GuideAction(type, app = it.take(MAX_LABEL))
             }
             else -> GuideAction(type)
@@ -307,8 +367,27 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
      */
     /** «element»: 12 → l'elemento 12 dell'elenco, se esiste davvero. */
     private fun elementOf(item: JsonObject, byId: Map<Int, ScreenElement>): ScreenElement? {
-        val id = (item["element"] as? JsonPrimitive)?.contentOrNull?.trim()?.removePrefix("[")?.removeSuffix("]")?.toIntOrNull()
-        return id?.let { byId[it] }
+        for (key in ELEMENT_KEYS) {
+            val value = item[key] ?: continue
+            val raw = when (value) {
+                is JsonPrimitive -> value.contentOrNull
+                is JsonArray -> (value.singleOrNull() as? JsonPrimitive)?.contentOrNull
+                else -> null
+            }?.trim() ?: continue
+            // 8, "8", "[8]", "#8", "n.8", "elemento 8"; un testo senza numero non è un indice.
+            val id = raw.toIntOrNull() ?: NUMBER_ONLY.matchEntire(raw)?.groupValues?.get(1)?.toIntOrNull()
+            id?.let { byId[it] }?.let { return it }
+        }
+        return null
+    }
+
+    /** L'elemento il cui testo è l'etichetta data: prima uguale, poi che la contiene. */
+    private fun byLabel(label: String, byId: Map<Int, ScreenElement>): ScreenElement? {
+        val wanted = label.trim().lowercase()
+        if (wanted.length < 2) return null
+        val all = byId.values
+        return all.firstOrNull { it.label.trim().lowercase() == wanted }
+            ?: all.filter { it.label.lowercase().contains(wanted) }.minByOrNull { it.label.length }
     }
 
     private fun mark(item: JsonObject, byId: Map<Int, ScreenElement> = emptyMap()): Mark? {
@@ -317,7 +396,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
                 ?.replace(Regex("""\s+"""), " ")?.trim()?.take(MAX_LABEL).orEmpty()
             return element.asMark(MarkShape.of((item["type"] as? JsonPrimitive)?.contentOrNull), text)
         }
-        val box = (item["box"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
+        val box = BOX_KEYS.firstNotNullOfOrNull { item[it] as? JsonArray }?.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
         val (x1, y1, x2, y2) = when {
             box != null && box.size == 4 -> box
             else -> {
@@ -360,14 +439,57 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         private const val MAX_TOKENS = 700
         private const val MAX_TYPED = 500
         private val DIRECTIONS = setOf("up", "down", "left", "right")
+        private val DIRECTION_WORDS = mapOf("giu" to "down", "giù" to "down", "basso" to "down", "su" to "up", "alto" to "up", "sinistra" to "left", "destra" to "right")
+        private val ACTION_KEYS = listOf("action", "actions", "next_action", "move", "mossa", "azione")
+        private val TYPE_KEYS = listOf("type", "action", "name", "kind", "op", "tipo")
+        private val ELEMENT_KEYS = listOf("element", "element_id", "elementId", "id", "index", "idx", "target", "n", "number", "num", "elemento")
+        private val LABEL_KEYS = listOf("label", "name_of_element", "element_label", "description", "etichetta")
+        private val TEXT_KEYS = listOf("text", "value", "content", "testo")
+        private val BOX_KEYS = listOf("box", "bbox", "bounds", "rect", "coordinates")
+        private val APP_KEYS = listOf("app", "app_name", "package", "name", "target")
+        private val QUOTED = Regex("""["«“]([^"»”]+)["»”]""")
+        private val NUMBER = Regex("""(\d{1,3})""")
+        private val NUMBER_ONLY = Regex("""^\[?\s*(?:#|n\.?\s*|nr\.?\s*|no\.?\s*|num(?:ero)?\.?\s*|el(?:emento|ement)?\.?\s*)?(\d{1,3})\s*]?$""", RegexOption.IGNORE_CASE)
+
+        /** Il nome della mossa, in tutte le forme in cui i modelli la scrivono. */
+        internal fun typeOf(verb: String): ActType? {
+            val v = verb.trim().lowercase().replace('-', '_').replace(' ', '_')
+            return when {
+                v in setOf("tap", "click", "press", "tocca", "premi", "clicca", "select", "seleziona", "tap_element", "click_element", "touch") -> ActType.TAP
+                v in setOf("long_press", "longpress", "hold", "long_tap", "tieni_premuto") -> ActType.LONG_PRESS
+                v in setOf("type", "write", "input", "text", "scrivi", "type_text", "input_text", "enter_text", "fill") -> ActType.TYPE
+                v.startsWith("scroll") || v.startsWith("swipe") || v.startsWith("scorri") -> ActType.SCROLL
+                v in setOf("back", "indietro", "go_back", "press_back", "torna_indietro") -> ActType.BACK
+                v in setOf("home", "go_home", "press_home") -> ActType.HOME
+                v in setOf("open_app", "open", "launch", "apri", "launch_app", "start_app", "apri_app", "openapp") -> ActType.OPEN_APP
+                v in setOf("wait", "aspetta", "attendi", "sleep") -> ActType.WAIT
+                else -> null
+            }
+        }
         private const val FALLBACK = "Non sono riuscito a capire lo schermo: riprova."
 
         internal fun system(mode: NexusMode) = if (mode.acts) "$BASE\n\n$ACT" else "$BASE\n\n$GUIDE"
 
+        /** L'obiettivo intero: la prima richiesta e le aggiunte dette mentre NEXUS lavorava. */
+        fun goalOf(parts: List<String>): String {
+            val clean = parts.map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }
+            if (clean.isEmpty()) return ""
+            return clean.first() + clean.drop(1).joinToString("") { ". Poi l'utente ha aggiunto: «$it»" }
+        }
+
+        /** Una frase detta a compito in corso: corregge o completa, non ricomincia da zero. */
+        fun refinement(text: String, goal: String) =
+            "L'utente ti dice adesso: «${text.trim()}». Obiettivo complessivo: $goal. " +
+                "Lo screenshot allegato è lo schermo adesso (l'utente potrebbe aver toccato qualcosa lui). " +
+                "Tieni conto di quello che ha appena detto e fai la prossima mossa in \"action\"; " +
+                "se ti manca ancora un dato, chiedilo con \"action\": null."
+
         /** Il messaggio con cui NEXUS, dopo una mossa, guarda di nuovo e decide la prossima. */
         fun continuation(done: GuideAction, goal: String) =
             "Ho eseguito: ${done.summary()}. Lo screenshot allegato è lo schermo adesso. " +
-                "Obiettivo dell'utente: $goal. Qual è la prossima mossa? Se l'obiettivo è raggiunto, done: true."
+                "Obiettivo dell'utente: $goal. Qual è la prossima mossa? Mettila in \"action\". " +
+                "Se ti serve un dato che solo l'utente può darti, chiedilo con \"action\": null. " +
+                "Se l'obiettivo è raggiunto, done: true."
 
         private val BASE = """
             Sei NEXUS, l'agente sullo schermo di GUZZOBOT. Vedi lo schermo del telefono
@@ -410,6 +532,22 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             - {"type": "back"} · {"type": "home"}
             - {"type": "open_app", "app": "nome dell'app come appare sul telefono"}
             - {"type": "wait"} se la schermata sta ancora caricando
+            Regole delle mosse, da rispettare sempre:
+            - Se in "say" annunci una mossa ("tocco Strumenti", "apro Effetti"), quella mossa DEVE
+              essere in "action" in questo stesso turno. Mai annunciare senza agire: l'utente si
+              aspetta che tu la faccia subito.
+            - "action" è sempre un oggetto come negli esempi, con "element": numero quando
+              l'elemento è nell'elenco.
+            - In "say" chiama gli elementi col loro nome, mai col numero dell'elenco.
+            - L'obiettivo è tutta la richiesta dell'utente, non solo il primo passo. Dopo aver
+              aperto un'app continua finché il risultato non c'è: "apri Snapseed e metti una foto
+              in bianco e nero" finisce quando la foto è in bianco e nero, non quando Snapseed è aperto.
+            - Se ti manca un'informazione che può darti solo l'utente (quale foto, quale contatto,
+              cosa scrivere), chiedila in "say" con "action": null e "done": false, poi fermati: ti
+              risponde a voce e riprendi da lì. Se nel frattempo ha toccato lui lo schermo (per
+              esempio ha aperto una foto), guarda lo screenshot e continua da lì.
+            - L'utente può parlarti mentre lavori: le sue nuove frasi correggono o completano
+              l'obiettivo e valgono più del piano che avevi.
             Per tap e long_press metti anche un segno "circle" sullo stesso elemento.
             Metti "sensitive": true prima di ogni mossa che spende soldi, invia messaggi o email a
             qualcuno, pubblica, elimina dati, cambia impostazioni di sicurezza o privacy, concede

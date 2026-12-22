@@ -3,7 +3,7 @@ package com.lucio.guzzobot.data.guide
 import java.text.Normalizer
 
 /** I comandi che NEXUS esegue subito, senza chiedere al modello: istantanei e gratis. */
-enum class Quick { STOP, CLOSE, HOME, BACK, SCROLL_DOWN, SCROLL_UP }
+enum class Quick { STOP, CLOSE, MUTE, HOME, BACK, SCROLL_DOWN, SCROLL_UP }
 
 /**
  * Riconosce i comandi al volo solo quando sono tutta la frase: «torna
@@ -16,6 +16,10 @@ object QuickCommands {
             .forEach { put(it, Quick.STOP) }
         listOf("chiudi nexus", "esci da nexus", "spegni nexus", "close nexus", "quit nexus")
             .forEach { put(it, Quick.CLOSE) }
+        listOf(
+            "smetti di ascoltare", "non ascoltare", "basta ascoltare", "stop ascolto", "spegni il microfono",
+            "spegni microfono", "microfono spento", "silenzio", "stop listening", "mute",
+        ).forEach { put(it, Quick.MUTE) }
         listOf("home", "vai alla home", "torna alla home", "schermata home", "vai a home", "torna a home", "go home")
             .forEach { put(it, Quick.HOME) }
         listOf("indietro", "torna indietro", "vai indietro", "back", "go back")
@@ -28,12 +32,40 @@ object QuickCommands {
 
     private val fillers = listOf("nexus", "per favore", "perfavore", "grazie", "please", "ok", "dai")
 
+    /** «Sì», «vai», «fallo»: il sì a voce per la mossa che aspetta. */
+    private val yes = setOf(
+        "si", "sì", "vai", "fallo", "fai", "fai pure", "fai tu", "fallo tu", "procedi", "esegui", "conferma", "confermo",
+        "ok", "okay", "certo", "va bene", "d accordo", "continua", "avanti", "prosegui", "si fallo", "si vai",
+        "si procedi", "si grazie", "ok vai", "ok fallo", "yes", "go", "do it", "go ahead", "sure", "confirm",
+    )
+
+    /** «No», «lo faccio io»: la mossa in attesa si lascia all'utente. */
+    private val no = setOf("no", "no grazie", "lascia", "lascia stare", "lo faccio io", "faccio io", "non farlo", "nope", "i ll do it")
+
+    fun isYes(text: String): Boolean = normalize(text).let { it in yes || strip(it) in yes }
+
+    fun isNo(text: String): Boolean = normalize(text).let { it in no || strip(it) in no }
+
+    private fun normalize(text: String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
+        .replace(Regex("""\p{M}+"""), "")
+        .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+        .trim()
+
+    private fun strip(text: String): String {
+        var t = text
+        repeat(2) {
+            fillers.filter { it != "ok" }.forEach { f ->
+                if (t.startsWith("$f ")) t = t.removePrefix("$f ").trim()
+                if (t.endsWith(" $f")) t = t.removeSuffix(" $f").trim()
+            }
+        }
+        return t
+    }
+
     fun match(text: String): Quick? {
-        var t = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
-            .replace(Regex("""\p{M}+"""), "")
-            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
-            .trim()
-        if (t.isEmpty() || t.split(' ').size > 5) return null
+        var t = normalize(text)
+        // I comandi sono brevi; con «Nexus» e «per favore» intorno arrivano a sette parole.
+        if (t.isEmpty() || t.split(' ').size > 7) return null
         // «Nexus, torna indietro per favore» → «torna indietro». Si guarda prima
         // la frase intera: in «chiudi NEXUS» il nome fa parte del comando.
         table[t]?.let { return it }

@@ -227,4 +227,91 @@ class ScreenGuideTest {
         assertNull(QuickCommands.match("chiudi"))
         assertNull(QuickCommands.match(""))
     }
+
+    private val snapseed = listOf(
+        ScreenElement(3, "pulsante", "Stili", 0.05f, 0.90f, 0.30f, 0.98f),
+        ScreenElement(8, "pulsante", "Strumenti", 0.35f, 0.90f, 0.65f, 0.98f),
+        ScreenElement(9, "pulsante", "Esporta", 0.70f, 0.90f, 0.95f, 0.98f),
+    )
+
+    private fun tapOf(raw: String, mode: NexusMode = NexusMode.AUTO) = guide.parse(raw, mode, snapseed).action
+
+    @Test
+    fun `la mossa si capisce anche scritta in forme diverse`() {
+        val forms = listOf(
+            """{"say":"Apro Strumenti","action":{"type":"tap","element":8}}""",
+            """{"say":"Apro Strumenti","action":{"type":"tap","id":8}}""",
+            """{"say":"Apro Strumenti","action":{"type":"click","element_id":"8"}}""",
+            """{"say":"Apro Strumenti","action":{"action":"tap","target":"n.8"}}""",
+            """{"say":"Apro Strumenti","action":{"type":"tap","element":"#8"}}""",
+            """{"say":"Apro Strumenti","action":{"type":"tap","element":[8]}}""",
+            """{"say":"Apro Strumenti","action":"tap 8"}""",
+            """{"say":"Apro Strumenti","action":"tap(element=8)"}""",
+            """{"say":"Apro Strumenti","actions":[{"type":"tap","element":8},{"type":"tap","element":9}]}""",
+            """{"say":"Apro Strumenti","action":{"type":"tap","label":"Strumenti"}}""",
+            """{"say":"Apro Strumenti","action":{"type":"tap","target":"Strumenti"}}""",
+            """{"say":"Apro Strumenti","action":"tocca Strumenti"}""",
+        )
+        forms.forEach { raw ->
+            val action = tapOf(raw)
+            assertNotNull(raw, action)
+            assertEquals(raw, ActType.TAP, action!!.type)
+            assertEquals(raw, 8, action.element)
+            assertEquals(raw, 0.5f, action.target!!.centerX, 1e-4f)
+        }
+    }
+
+    @Test
+    fun `scorrere, scrivere e aprire app anche coi nomi alternativi`() {
+        assertEquals("up", tapOf("""{"say":"s","action":{"type":"scroll_up"}}""")!!.direction)
+        assertEquals("down", tapOf("""{"say":"s","action":"scroll down"}""")!!.direction)
+        assertEquals("left", tapOf("""{"say":"s","action":{"type":"swipe","direction":"sinistra"}}""")!!.direction)
+        val typed = tapOf("""{"say":"s","action":"type \"gatti neri\""}""")!!
+        assertEquals(ActType.TYPE, typed.type)
+        assertEquals("gatti neri", typed.text)
+        assertEquals("Snapseed", tapOf("""{"say":"s","action":{"type":"launch_app","name":"Snapseed"}}""")!!.app)
+        assertEquals("Snapseed", tapOf("""{"say":"s","action":"open Snapseed"}""")!!.app)
+        assertEquals(ActType.BACK, tapOf("""{"say":"s","action":"back"}""")!!.type)
+    }
+
+    @Test
+    fun `numeri inesistenti o mosse vuote non diventano tocchi a caso`() {
+        assertNull(tapOf("""{"say":"s","action":{"type":"tap","element":42}}"""))
+        assertNull(tapOf("""{"say":"s","action":"tap 42"}"""))
+        assertNull(tapOf("""{"say":"Quale foto?","action":null,"done":false}"""))
+        assertNull(tapOf("""{"say":"s","action":"none"}"""))
+        assertNull(tapOf("""{"say":"s","action":{"type":"vola"}}"""))
+        // In modalità «indica e basta» niente mosse, in nessuna forma.
+        assertNull(tapOf("""{"say":"s","action":"tap 8"}""", NexusMode.GUIDE))
+    }
+
+    @Test
+    fun `la risposta grezza resta per il registro dei passi`() {
+        val raw = """{"say":"Apro Strumenti","action":{"type":"tap","element":8}}"""
+        assertEquals(raw, guide.parse(raw, NexusMode.AUTO, snapseed).raw)
+    }
+
+    @Test
+    fun `l'obiettivo tiene la prima richiesta e le aggiunte`() {
+        assertEquals(
+            "apri Snapseed e metti una foto in bianco e nero. Poi l'utente ha aggiunto: «la prima foto»",
+            ScreenGuide.goalOf(listOf("apri Snapseed e metti una foto in bianco e nero", "la prima foto.")),
+        )
+        assertEquals("", ScreenGuide.goalOf(emptyList()))
+        assertTrue(ScreenGuide.refinement("usa Effetti", "x").contains("«usa Effetti»"))
+    }
+
+    @Test
+    fun `il sì e il no a voce per la mossa in attesa`() {
+        listOf("sì", "Si!", "vai", "Fallo", "ok vai", "procedi per favore", "Nexus, sì", "va bene", "yes").forEach {
+            assertTrue(it, QuickCommands.isYes(it))
+        }
+        listOf("no", "No grazie", "lo faccio io", "lascia stare").forEach { assertTrue(it, QuickCommands.isNo(it)) }
+        assertFalse(QuickCommands.isYes("sì ma usa Effetti"))
+        assertFalse(QuickCommands.isYes("apri la foto"))
+        assertFalse(QuickCommands.isNo("non quella, la seconda"))
+        assertEquals(Quick.MUTE, QuickCommands.match("smetti di ascoltare"))
+        assertEquals(Quick.MUTE, QuickCommands.match("Nexus, smetti di ascoltare per favore"))
+        assertEquals(Quick.STOP, QuickCommands.match("basta"))
+    }
 }

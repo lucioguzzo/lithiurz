@@ -430,6 +430,8 @@ data class AppSettings(
     val nexusMode: String = "ask",
     /** NEXUS risponde per scritto; con questo legge anche ad alta voce. */
     val nexusSpeak: Boolean = false,
+    /** NEXUS tiene il microfono aperto mentre lavora: gli si parla senza toccare la G. */
+    val nexusListen: Boolean = true,
     /** In autonomia, le mosse delicate partono dopo 3 secondi annullabili invece di aspettare il sì. */
     val nexusCountdown: Boolean = false,
 ) {

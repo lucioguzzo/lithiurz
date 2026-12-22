@@ -32,6 +32,7 @@ import com.lucio.guzzobot.data.guide.GuideReply
 import com.lucio.guzzobot.data.guide.GuideSeats
 import com.lucio.guzzobot.data.guide.GuideTurn
 import com.lucio.guzzobot.data.guide.Mark
+import com.lucio.guzzobot.data.guide.NexusLog
 import com.lucio.guzzobot.data.guide.NexusMode
 import com.lucio.guzzobot.data.guide.Quick
 import com.lucio.guzzobot.data.guide.QuickCommands
@@ -102,6 +103,22 @@ class ScreenGuideService : Service() {
     /** L'ultimo tocco di NEXUS: dove, e com'era lo schermo prima. */
     private var lastTap: Triple<Float, Float, Int>? = null
 
+    /**
+     * L'ascolto continuo: dopo il primo tocco della G il microfono resta aperto,
+     * anche mentre NEXUS guarda e agisce, finché l'utente non lo spegne.
+     */
+    private var conversing = false
+    private var earJob: Job? = null
+    private var earFailures = 0
+    private var lastVoiceAt = 0L
+    private var lastAskAt = 0L
+
+    /** La voce del telefono sta parlando (o sta per farlo): il microfono aspetta. */
+    private var mouthBusy = false
+
+    /** La prima richiesta e le aggiunte dette dopo, che insieme fanno l'obiettivo. */
+    private val goalParts = ArrayList<String>()
+
     /** Quanti tocchi di fila, nello stesso punto, non hanno cambiato niente. */
     private var misses = 0
     private var missAt: Pair<Float, Float>? = null
@@ -116,18 +133,53 @@ class ScreenGuideService : Service() {
         speaker = DeviceSpeaker(this)
         scope.launch {
             listener.partial.collect { text ->
-                if (text.isNotBlank()) overlay?.update { it.copy(caption = text) }
+                if (conversing) {
+                    // Mentre lavora la risposta resta nel pop-up: quello che sente va su una riga sua.
+                    if (text.isNotBlank()) lastVoiceAt = SystemClock.uptimeMillis()
+                    overlay?.update { it.copy(hearing = text) }
+                } else if (text.isNotBlank()) {
+                    overlay?.update { it.copy(caption = text) }
+                }
             }
         }
-        scope.launch { listener.heard.collect { heard(it) } }
+        scope.launch {
+            listener.heard.collect { text ->
+                if (conversing) {
+                    lastVoiceAt = SystemClock.uptimeMillis()
+                    earFailures = 0
+                    overlay?.update { it.copy(hearing = "") }
+                }
+                heard(text)
+                reopenEar()
+            }
+        }
         scope.launch {
             listener.failed.collect { message ->
-                overlay?.update { it.copy(status = GuideStatus.IDLE, caption = message) }
+                if (!conversing) {
+                    overlay?.update { it.copy(status = GuideStatus.IDLE, caption = message) }
+                    return@collect
+                }
+                overlay?.update { it.copy(hearing = "") }
+                val code = listener.lastError
+                when {
+                    // Silenzio o riconoscitore occupato: si riapre e basta.
+                    DeviceListener.isTransient(code) -> {
+                        earFailures = 0
+                        reopenEar()
+                    }
+                    code == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || ++earFailures >= 3 -> {
+                        NexusLog.add("microfono", message)
+                        mute(message)
+                    }
+                    else -> reopenEar(EAR_RETRY_MS)
+                }
             }
         }
         scope.launch {
             speaker.finished.collect {
+                mouthBusy = false
                 overlay?.update { if (it.status == GuideStatus.SPEAKING) it.copy(status = GuideStatus.IDLE) else it }
+                reopenEar()
             }
         }
     }
@@ -208,13 +260,20 @@ class ScreenGuideService : Service() {
         followUp?.cancel()
         pendingAction = null
         when (ui.status) {
+            // Ascoltava e basta: un tocco chiude il microfono.
             GuideStatus.LISTENING -> {
-                listener.stop()
-                overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "", pending = null, countdown = null, note = "") }
+                if (conversing) {
+                    mute(getString(R.string.nexus_ear_off))
+                } else {
+                    listener.stop()
+                    overlay?.update { it.copy(status = GuideStatus.IDLE, caption = "", pending = null, countdown = null, note = "") }
+                }
             }
+            // Lavorava: si ferma il lavoro, ma il microfono resta aperto.
             GuideStatus.THINKING, GuideStatus.ACTING -> {
                 turn?.cancel()
                 step = 0
+                NexusLog.add("utente", "fermato con la G")
                 overlay?.update {
                     it.copy(
                         status = GuideStatus.IDLE,
@@ -245,16 +304,57 @@ class ScreenGuideService : Service() {
             overlay?.askText(getString(R.string.guide_type_hint)) { heard(it, typed = true) }
             return
         }
+        conversing = settings.nexusListen
+        earFailures = 0
+        lastVoiceAt = SystemClock.uptimeMillis()
+        earJob?.cancel()
         overlay?.update {
             it.copy(
                 status = GuideStatus.LISTENING,
-                caption = getString(R.string.guide_listening),
+                caption = getString(if (conversing) R.string.nexus_listening_on else R.string.guide_listening),
                 marks = emptyList(),
                 pending = null, countdown = null,
                 note = "",
+                ear = conversing,
+                hearing = "",
             )
         }
         listener.start(settings.voiceLanguage.takeIf { it.isNotBlank() })
+    }
+
+    /**
+     * Riapre il microfono dopo ogni frase, silenzio o risposta letta: così NEXUS
+     * sente «stop», «sì» o un'aggiunta anche mentre guarda e agisce. Se per due
+     * minuti non c'è niente da fare né da sentire, si mette in pausa.
+     */
+    private fun reopenEar(wait: Long = EAR_GAP_MS) {
+        earJob?.cancel()
+        if (!conversing) return
+        earJob = scope.launch {
+            delay(wait)
+            if (!conversing || overlay == null || mouthBusy) return@launch
+            val idle = turn?.isActive != true && pendingAction == null
+            if (idle && SystemClock.uptimeMillis() - lastVoiceAt > EAR_IDLE_MS) {
+                mute(getString(R.string.nexus_ear_paused))
+                return@launch
+            }
+            listener.start(settings.voiceLanguage.takeIf { it.isNotBlank() })
+        }
+    }
+
+    /** Spegne l'ascolto continuo; la G lo riaccende. */
+    private fun mute(message: String? = null) {
+        conversing = false
+        earJob?.cancel()
+        listener.stop()
+        overlay?.update {
+            it.copy(
+                ear = false,
+                hearing = "",
+                status = if (it.status == GuideStatus.LISTENING) GuideStatus.IDLE else it.status,
+                caption = message ?: it.caption,
+            )
+        }
     }
 
     /**
@@ -287,6 +387,12 @@ class ScreenGuideService : Service() {
      */
     private fun heard(text: String, typed: Boolean = false) {
         val hands = NexusHands.instance
+        NexusLog.add(if (typed) "scritto" else "sentito", text)
+        // Il sì (o il no) a voce per la mossa che aspetta, come i pulsanti del pop-up.
+        if (pendingAction != null) {
+            if (QuickCommands.isYes(text)) return confirm()
+            if (QuickCommands.isNo(text)) return decline()
+        }
         when (val quick = QuickCommands.match(text)) {
             Quick.STOP -> {
                 turn?.cancel()
@@ -304,9 +410,10 @@ class ScreenGuideService : Service() {
                 }
             }
             Quick.CLOSE -> stopSelf()
+            Quick.MUTE -> mute(getString(R.string.nexus_ear_off))
             Quick.HOME, Quick.BACK, Quick.SCROLL_DOWN, Quick.SCROLL_UP -> {
                 // Senza le mani la richiesta va al modello, che spiega come fare.
-                if (hands == null) return ask(text, typed = typed)
+                if (hands == null) return request(text, typed)
                 val action = when (quick) {
                     Quick.HOME -> GuideAction(ActType.HOME)
                     Quick.BACK -> GuideAction(ActType.BACK)
@@ -325,8 +432,28 @@ class ScreenGuideService : Service() {
                     overlay?.update { it.copy(status = GuideStatus.IDLE, caption = failure ?: describe(action)) }
                 }
             }
-            null -> ask(text, typed = typed)
+            null -> request(text, typed)
         }
+    }
+
+    /**
+     * Una frase nuova dell'utente. Se NEXUS è a metà di un compito (sta
+     * lavorando, aspetta un sì, o ha appena chiesto qualcosa) è un'aggiunta:
+     * corregge o completa l'obiettivo, che non si perde. Altrimenti è un
+     * compito nuovo.
+     */
+    private fun request(text: String, typed: Boolean) {
+        val recent = SystemClock.uptimeMillis() - lastAskAt < CONTEXT_MS
+        val midTask = goal.isNotBlank() && (
+            turn?.isActive == true || pendingAction != null || (recent && last?.done == false)
+            )
+        if (!midTask) return ask(text, typed = typed)
+        goalParts += text.trim()
+        // La prima richiesta resta sempre; delle aggiunte contano le ultime.
+        while (goalParts.size > 1 + MAX_ADDITIONS) goalParts.removeAt(1)
+        goal = ScreenGuide.goalOf(goalParts)
+        NexusLog.add("obiettivo", goal)
+        ask(text, typed = typed, refine = true)
     }
 
     /** «Fai tu»: la mossa in attesa si esegue, e poi si guarda di nuovo. */
@@ -351,10 +478,15 @@ class ScreenGuideService : Service() {
         overlay?.update { it.copy(caption = "", pending = null, countdown = null, sensitive = false, note = "") }
     }
 
-    private fun ask(question: String, automatic: Boolean = false, typed: Boolean = false) {
+    private fun ask(question: String, automatic: Boolean = false, typed: Boolean = false, refine: Boolean = false) {
         turn?.cancel()
+        lastAskAt = SystemClock.uptimeMillis()
         if (!automatic) {
-            goal = question
+            if (!refine) {
+                goal = question
+                goalParts.clear()
+                goalParts += question.trim()
+            }
             step = 0
             misses = 0
             missAt = null
@@ -414,13 +546,24 @@ class ScreenGuideService : Service() {
                 charge.costUsd?.let { spent += it }
             }
             val reply = runCatching {
-                withContext(tag) { guide.ask(seat, question, image, history, mode = effective, elements = elements) }
+                val prompt = if (refine) ScreenGuide.refinement(question, goal) else question
+                withContext(tag) { guide.ask(seat, prompt, image, history, mode = effective, elements = elements) }
             }.getOrElse { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
+                NexusLog.add("errore", error.message ?: error.javaClass.simpleName)
                 say(getString(R.string.guide_failed, (error.message ?: error.javaClass.simpleName).take(160)))
                 return@launch
             }
             last = reply
+            lastAskAt = SystemClock.uptimeMillis()
+            NexusLog.add("modello", "(${effective.key}, ${elements.size} elementi) " + reply.raw.ifBlank { reply.say })
+            NexusLog.add(
+                "mossa",
+                reply.action?.let { a ->
+                    a.summary() + (a.element?.let { n -> " [elemento $n]" } ?: "") + (if (reply.sensitive) " (delicata)" else "")
+                }
+                    ?: if (reply.done) "nessuna: obiettivo raggiunto" else "nessuna: aspetta l'utente",
+            )
             history += GuideTurn(question, reply.say + (reply.action?.let { " [${it.summary()}]" } ?: ""))
             if (history.size > 12) history.removeAt(0)
             val (w, h, _) = screenSize()
@@ -448,12 +591,17 @@ class ScreenGuideService : Service() {
                 }
                 return@launch
             }
+            // In «Chiede conferma» la mossa che l'utente ha appena chiesto con parole sue si fa
+            // subito: chiederle il sì sarebbe chiedere due volte. Il sì serve per le mosse
+            // che NEXUS decide da solo dopo, e sempre per quelle delicate.
+            val asked = !automatic && effective == NexusMode.ASK && !reply.sensitive
+            val waits = action != null && !asked && (effective == NexusMode.ASK || reply.sensitive)
             shown.update {
                 it.copy(
                     status = GuideStatus.IDLE,
                     caption = caption,
                     marks = reply.marks,
-                    pending = if (action != null && (effective == NexusMode.ASK || reply.sensitive)) describe(action) else null,
+                    pending = if (waits && action != null) describe(action) else null,
                     sensitive = action != null && reply.sensitive,
                     note = if (step > 0 && action == null) "" else it.note,
                     screenWidth = w,
@@ -467,7 +615,7 @@ class ScreenGuideService : Service() {
                 return@launch
             }
             when {
-                effective == NexusMode.AUTO && !reply.sensitive -> {
+                asked || effective == NexusMode.AUTO && !reply.sensitive -> {
                     // Un attimo per far vedere dove sta per toccare, poi tocca.
                     delay(PREVIEW_MS)
                     perform(action)
@@ -550,6 +698,7 @@ class ScreenGuideService : Service() {
             null
         }
         val failure = act(hands, action)
+        NexusLog.add("esito", failure ?: "fatto: ${action.summary()}")
         if (failure != null) {
             step = 0
             overlay?.update { it.copy(status = GuideStatus.IDLE, caption = failure, marks = emptyList(), note = "") }
@@ -623,6 +772,13 @@ class ScreenGuideService : Service() {
         val wanted = name.trim().lowercase()
         if (wanted.isEmpty()) return false
         val manager = packageManager
+        // A volte il modello scrive il pacchetto («com.niksoftware.snapseed») invece del nome.
+        if ('.' in wanted && ' ' !in wanted) {
+            manager.getLaunchIntentForPackage(wanted)?.let { intent ->
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (runCatching { startActivity(intent) }.isSuccess) return true
+            }
+        }
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         @Suppress("DEPRECATION")
         val apps = manager.queryIntentActivities(query, 0).map { it to it.loadLabel(manager).toString().trim().lowercase() }
@@ -673,7 +829,11 @@ class ScreenGuideService : Service() {
     /** NEXUS risponde per scritto; la voce solo se l'utente l'ha chiesta. */
     private fun voice(text: String) {
         if (!settings.nexusSpeak) return
-        overlay?.update { it.copy(status = GuideStatus.SPEAKING) }
+        // Il microfono si chiude mentre parla il telefono, o NEXUS sentirebbe se stesso.
+        mouthBusy = true
+        earJob?.cancel()
+        if (conversing) listener.stop()
+        overlay?.update { it.copy(status = GuideStatus.SPEAKING, hearing = "") }
         speak(text)
     }
 
@@ -689,7 +849,9 @@ class ScreenGuideService : Service() {
         scope.launch {
             delay(1500)
             if (!speaker.speaking.value) {
+                mouthBusy = false
                 overlay?.update { if (it.status == GuideStatus.SPEAKING) it.copy(status = GuideStatus.IDLE) else it }
+                reopenEar()
             }
         }
     }
@@ -755,6 +917,8 @@ class ScreenGuideService : Service() {
         running.value = false
         turn?.cancel()
         followUp?.cancel()
+        conversing = false
+        earJob?.cancel()
         runCatching { listener.stop() }
         runCatching { speaker.shutdown() }
         overlay?.remove()
@@ -788,6 +952,11 @@ class ScreenGuideService : Service() {
         private const val MAX_STEPS = 25
         private const val COUNTDOWN_S = 3
         private const val NEAR = 0.05f
+        private const val EAR_GAP_MS = 250L
+        private const val EAR_RETRY_MS = 1500L
+        private const val EAR_IDLE_MS = 120_000L
+        private const val CONTEXT_MS = 300_000L
+        private const val MAX_ADDITIONS = 4
 
         private val running = MutableStateFlow(false)
 

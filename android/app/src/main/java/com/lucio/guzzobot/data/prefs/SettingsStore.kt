@@ -77,6 +77,7 @@ class SettingsStore(context: Context, private val json: Json) {
         val guideAutoNext = booleanPreferencesKey("guide_auto_next")
         val nexusMode = stringPreferencesKey("nexus_mode")
         val nexusSpeak = booleanPreferencesKey("nexus_speak")
+        val nexusListen = booleanPreferencesKey("nexus_listen")
         val nexusCountdown = booleanPreferencesKey("nexus_countdown")
     }
 
@@ -166,6 +167,7 @@ class SettingsStore(context: Context, private val json: Json) {
             guideAutoNext = prefs[Keys.guideAutoNext] ?: true,
             nexusMode = prefs[Keys.nexusMode] ?: "ask",
             nexusSpeak = prefs[Keys.nexusSpeak] ?: false,
+            nexusListen = prefs[Keys.nexusListen] ?: true,
             nexusCountdown = prefs[Keys.nexusCountdown] ?: false,
         )
     }
@@ -189,6 +191,7 @@ class SettingsStore(context: Context, private val json: Json) {
     suspend fun setNexusMode(value: String) = store.edit { it[Keys.nexusMode] = value }
 
     suspend fun setNexusSpeak(value: Boolean) = store.edit { it[Keys.nexusSpeak] = value }
+    suspend fun setNexusListen(value: Boolean) = store.edit { it[Keys.nexusListen] = value }
 
     suspend fun setNexusCountdown(value: Boolean) = store.edit { it[Keys.nexusCountdown] = value }
 

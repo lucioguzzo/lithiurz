@@ -85,6 +85,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -123,6 +124,10 @@ data class GuideUi(
     val countdown: Int? = null,
     /** La riga piccola in fondo al pop-up: il passo, come fermarlo. */
     val note: String = "",
+    /** Il microfono resta aperto anche mentre NEXUS lavora: l'ascolto continuo. */
+    val ear: Boolean = false,
+    /** Quello che sta sentendo adesso, prima che la frase finisca. */
+    val hearing: String = "",
     val marks: List<Mark> = emptyList(),
     /** La misura dello schermo catturato, in pixel: i segni ci si riferiscono. */
     val screenWidth: Int = 0,
@@ -509,6 +514,18 @@ private fun Bubble(state: StateFlow<GuideUi>) {
                 }
             }
             GBotMark(size = 40.dp, nodes = 0, antenna = false)
+            // Il puntino rosso: NEXUS ti sta ascoltando anche mentre lavora.
+            if (ui.ear && ui.status != GuideStatus.LISTENING) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 7.dp, end = 7.dp)
+                        .size(11.dp)
+                        .background(GuideOverlay.INK, CircleShape)
+                        .padding(2.dp)
+                        .background(GuideOverlay.ALERT.copy(alpha = 0.6f + 0.4f * (1f - pulse)), CircleShape),
+                )
+            }
         }
     }
 }
@@ -523,7 +540,7 @@ internal fun NexusCard(
     onClose: () -> Unit,
 ) {
     val ui by state.collectAsState()
-    val visible = ui.caption.isNotBlank() || ui.pending != null
+    val visible = ui.caption.isNotBlank() || ui.pending != null || ui.hearing.isNotBlank()
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(140)) + scaleIn(tween(180), initialScale = 0.6f, transformOrigin = origin),
@@ -616,6 +633,34 @@ internal fun NexusCard(
                             color = Color.White.copy(alpha = 0.8f),
                         )
                     }
+                }
+                if (ui.ear && seconds == null) {
+                    Text(
+                        text = stringResource(R.string.nexus_say_yes),
+                        color = Color.White.copy(alpha = 0.5f),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                }
+            }
+            if (ui.hearing.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 8.dp, end = 8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(GuideOverlay.ALERT, CircleShape),
+                    )
+                    Text(
+                        text = ui.hearing,
+                        color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 13.sp,
+                        fontStyle = FontStyle.Italic,
+                        maxLines = 2,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
                 }
             }
             if (ui.note.isNotBlank()) {

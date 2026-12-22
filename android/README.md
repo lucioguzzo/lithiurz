@@ -7,6 +7,30 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.4 — NEXUS ascolta mentre lavora e fa quello che dice
+
+- **Ascolto continuo.** Dopo il primo tocco della G il microfono resta aperto
+  anche mentre NEXUS guarda lo schermo e agisce (puntino rosso sulla G). Gli si
+  può dire «stop», «sì», «no», «la seconda foto» o «usa Effetti» senza toccare
+  niente: le frasi dette a compito in corso correggono o completano l'obiettivo
+  invece di ricominciare da zero. Si mette in pausa dopo due minuti senza niente
+  da fare; «smetti di ascoltare» lo spegne. Si può disattivare nella scheda.
+- **Il sì a voce.** Quando NEXUS propone una mossa basta dire «sì», «vai»,
+  «fallo» o «no», oltre ai pulsanti del pop-up.
+- **«Chiede conferma» più sensato.** La mossa che chiedi tu a parole («tocca
+  Strumenti») si fa subito; il sì serve per le mosse che NEXUS decide da solo,
+  e sempre per quelle delicate.
+- **Mosse lette in modo robusto.** Prima, se il modello scriveva la mossa in una
+  forma un po' diversa da quella chiesta (`"id": 8`, `"target": "n.8"`,
+  `"action": "tap 8"`, un elenco `actions`, il nome dell'elemento invece del
+  numero), NEXUS diceva «apro Strumenti» e poi restava fermo. Ora queste forme si
+  capiscono tutte, e il prompt obbliga a mettere in `action` ogni mossa annunciata,
+  a perseguire l'obiettivo intero (non solo «apri l'app») e a chiedere quando
+  manca un dato.
+- **Ultimi passi.** Nella scheda di NEXUS un registro di cosa ha sentito, cosa ha
+  risposto il modello e quale mossa ha fatto, da copiare quando qualcosa non va.
+  Resta solo in memoria sul telefono.
+
 ## Novità della 7.3 — NEXUS più preciso e più prudente
 
 Quattro idee prese da [Stardive](https://github.com/DanielOu1208/stardive)

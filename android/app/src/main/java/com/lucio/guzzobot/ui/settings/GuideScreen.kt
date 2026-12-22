@@ -2,6 +2,8 @@ package com.lucio.guzzobot.ui.settings
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -14,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -61,6 +65,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucio.guzzobot.R
 import com.lucio.guzzobot.data.usage.Money
+import com.lucio.guzzobot.data.guide.NexusLog
 import com.lucio.guzzobot.data.guide.NexusMode
 import com.lucio.guzzobot.service.guide.NexusHands
 import com.lucio.guzzobot.service.guide.ShizukuUnlock
@@ -336,6 +341,21 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 Switch(checked = settings.nexusSpeak, onCheckedChange = { viewModel.setNexusSpeak(it) })
             }
 
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 14.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.nexus_listen), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = stringResource(R.string.nexus_listen_why),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = settings.nexusListen, onCheckedChange = { viewModel.setNexusListen(it) })
+            }
+
             Text(
                 text = stringResource(R.string.guide_model),
                 style = MaterialTheme.typography.titleSmall,
@@ -419,7 +439,72 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                         .padding(top = 24.dp),
                 ) { Text(stringResource(R.string.guide_start)) }
             }
+
+            StepLog()
         }
+    }
+}
+
+/**
+ * Gli ultimi passi di NEXUS, da copiare e mandare quando qualcosa non va:
+ * cosa ha sentito, cosa ha risposto il modello, quale mossa ha fatto.
+ */
+@Composable
+private fun StepLog() {
+    val lines by NexusLog.lines.collectAsStateWithLifecycle()
+    if (lines.isEmpty()) return
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp)
+            .clickable { open = !open },
+    ) {
+        Text(
+            text = stringResource(R.string.nexus_log_title, lines.size),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(if (open) R.string.nexus_log_hide else R.string.nexus_log_show),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+    Text(
+        text = stringResource(R.string.nexus_log_why),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (open) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+        ) {
+            SelectionContainer {
+                Text(
+                    text = lines.takeLast(25).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.padding(10.dp),
+                )
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+        OutlinedButton(
+            onClick = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("NEXUS", NexusLog.text()))
+                Toast.makeText(context, R.string.nexus_log_copied, Toast.LENGTH_SHORT).show()
+            },
+            shape = RoundedCornerShape(12.dp),
+        ) { Text(stringResource(R.string.nexus_log_copy)) }
+        TextButton(onClick = { NexusLog.clear() }) { Text(stringResource(R.string.nexus_log_clear)) }
     }
 }
 

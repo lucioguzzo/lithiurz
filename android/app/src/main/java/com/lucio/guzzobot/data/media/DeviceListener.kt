@@ -42,6 +42,13 @@ class DeviceListener(private val context: Context) {
 
     private var recognizer: SpeechRecognizer? = null
 
+    /**
+     * Il codice dell'ultimo errore, letto insieme a [failed]: chi ascolta di
+     * continuo deve distinguere il silenzio (si riparte) da un guasto (ci si ferma).
+     */
+    var lastError: Int = 0
+        private set
+
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
 
     /** Comincia ad ascoltare. Va chiamato dal thread principale. */
@@ -100,6 +107,7 @@ class DeviceListener(private val context: Context) {
             val text = first(results).orEmpty().trim()
             _partial.value = ""
             if (text.isEmpty()) {
+                lastError = SpeechRecognizer.ERROR_NO_MATCH
                 _failed.tryEmit("Non ho sentito niente")
             } else {
                 _heard.tryEmit(text)
@@ -109,12 +117,23 @@ class DeviceListener(private val context: Context) {
         override fun onError(error: Int) {
             _listening.value = false
             _partial.value = ""
+            lastError = error
             _failed.tryEmit(message(error))
         }
 
         private fun first(bundle: Bundle?): String? = bundle
             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             ?.firstOrNull()
+    }
+
+    companion object {
+        /** Niente parole, o il riconoscitore occupato: basta riprovare, non è un guasto. */
+        fun isTransient(error: Int): Boolean = error == SpeechRecognizer.ERROR_NO_MATCH ||
+            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+            error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+            error == SpeechRecognizer.ERROR_CLIENT ||
+            error == 11 || // ERROR_SERVER_DISCONNECTED (API 31)
+            error == 10 // ERROR_TOO_MANY_REQUESTS (API 31)
     }
 
     /** I codici del riconoscitore tradotti in qualcosa che si capisce. */

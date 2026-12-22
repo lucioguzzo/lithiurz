@@ -419,8 +419,8 @@
     <string name="nexus_mode">Come lavora</string>
     <string name="nexus_mode_guide">Indica e basta</string>
     <string name="nexus_mode_guide_why">Cerchia e spiega dove toccare: le mani restano le tue.</string>
-    <string name="nexus_mode_ask">Chiede prima di ogni mossa</string>
-    <string name="nexus_mode_ask_why">Propone la mossa nel pop-up: tocchi «Fai tu» e la esegue, oppure la fai tu.</string>
+    <string name="nexus_mode_ask">Chiede conferma</string>
+    <string name="nexus_mode_ask_why">Fa subito la mossa che gli chiedi tu; per quelle che decide da solo la propone nel pop-up e aspetta il sì: tocca «Fai tu» o di\' «sì», «vai».</string>
     <string name="nexus_mode_auto">In autonomia</string>
     <string name="nexus_mode_auto_why">Va avanti da solo fino alla fine e ti chiede il sì solo per le cose delicate. Tocca la G per fermarlo.</string>
     <string name="nexus_mode_needs_hands">Per agire serve il permesso di Accessibilità qui sopra: senza, NEXUS indica soltanto.</string>
@@ -458,7 +458,7 @@
     <string name="nexus_cancel">Annulla</string>
     <string name="nexus_in_seconds">%1$s tra %2$d s</string>
     <string name="nexus_tap_guard">Ho toccato due volte qui senza che cambiasse niente: mi fermo invece di insistere. Fallo tu o dimmi un\'altra strada.</string>
-    <string name="nexus_how_quick">Comandi al volo, subito e gratis: «stop», «indietro», «home», «scorri giù», «scorri su», «chiudi NEXUS».</string>
+    <string name="nexus_how_quick">Comandi al volo, subito e gratis: «stop», «indietro», «home», «scorri giù», «scorri su», «smetti di ascoltare», «chiudi NEXUS». Quando propone una mossa basta dire «sì» o «no».</string>
     <string name="nexus_shizuku_title">Il telefono non ha quella voce? Sblocca dal telefono con Shizuku</string>
     <string name="nexus_shizuku_why">Shizuku è un\'app gratuita del Play Store: avviata col Debug wireless, permette di dare dal telefono gli stessi comandi che si darebbero dal PC. GUZZOBOT la usa una volta sola, quando lo chiedi tu, per togliere il blocco e attivare NEXUS in Accessibilità. Dopo puoi anche disinstallarla.</string>
     <string name="nexus_shizuku_step_install">Installa Shizuku dal Play Store.</string>
@@ -471,4 +471,17 @@
     <string name="nexus_shizuku_unlock">Sblocca e attiva NEXUS</string>
     <string name="nexus_shizuku_done">Fatto: NEXUS è attivo in Accessibilità.</string>
     <string name="nexus_shizuku_failed">Non ci sono riuscito: %1$s</string>
+    <string name="nexus_listen">Ascolto continuo</string>
+    <string name="nexus_listen_why">Dopo il primo tocco della G il microfono resta aperto anche mentre NEXUS lavora: gli dici «stop», «sì», «la seconda foto» o «usa Effetti» senza toccare niente. Il puntino rosso sulla G vuol dire che ti sente. Si mette in pausa dopo due minuti senza niente da fare; «smetti di ascoltare» o un tocco sulla G mentre ascolta lo spengono.</string>
+    <string name="nexus_listening_on">Ti ascolto. Parlami quando vuoi, anche mentre lavoro.</string>
+    <string name="nexus_ear_off">Microfono spento: tocca la G per parlarmi.</string>
+    <string name="nexus_ear_paused">Microfono in pausa: tocca la G quando vuoi parlarmi.</string>
+    <string name="nexus_say_yes">oppure di\' «sì» o «no»</string>
+    <string name="nexus_log_title">Ultimi passi di NEXUS (%1$d)</string>
+    <string name="nexus_log_why">Cosa ha sentito, cosa ha risposto il modello e quale mossa ha fatto. Se qualcosa non va, copialo e mandalo: si capisce subito dove si è inceppato. Resta solo sul telefono, finché l\'app è aperta.</string>
+    <string name="nexus_log_show">Mostra</string>
+    <string name="nexus_log_hide">Nascondi</string>
+    <string name="nexus_log_copy">Copia</string>
+    <string name="nexus_log_clear">Svuota</string>
+    <string name="nexus_log_copied">Registro copiato</string>
 </resources>

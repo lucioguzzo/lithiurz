@@ -417,8 +417,8 @@
     <string name="nexus_mode">How it works</string>
     <string name="nexus_mode_guide">Just point</string>
     <string name="nexus_mode_guide_why">Circles and explains where to tap: your hands, your moves.</string>
-    <string name="nexus_mode_ask">Ask before every move</string>
-    <string name="nexus_mode_ask_why">Proposes the move in the pop-up: tap “Do it” and it does it, or do it yourself.</string>
+    <string name="nexus_mode_ask">Asks to confirm</string>
+    <string name="nexus_mode_ask_why">Does right away the move you ask for; the ones it decides on its own it shows in the pop-up and waits for your yes: tap «Do it» or say «yes», «go».</string>
     <string name="nexus_mode_auto">Autonomous</string>
     <string name="nexus_mode_auto_why">Goes on by itself to the end and asks you only for delicate things. Tap the G to stop it.</string>
     <string name="nexus_mode_needs_hands">Acting needs the Accessibility permission above: without it, NEXUS only points.</string>
@@ -456,7 +456,7 @@
     <string name="nexus_cancel">Cancel</string>
     <string name="nexus_in_seconds">%1$s in %2$d s</string>
     <string name="nexus_tap_guard">I tapped here twice and nothing changed: I\'m stopping instead of insisting. Do it yourself or tell me another way.</string>
-    <string name="nexus_how_quick">Instant commands, fast and free: “stop”, “back”, “home”, “scroll down”, “scroll up”, “close NEXUS”.</string>
+    <string name="nexus_how_quick">Instant commands, free: «stop», «back», «home», «scroll down», «scroll up», «stop listening», «close NEXUS». When it proposes a move just say «yes» or «no».</string>
     <string name="nexus_shizuku_title">Your phone lacks that option? Unlock from the phone with Shizuku</string>
     <string name="nexus_shizuku_why">Shizuku is a free Play Store app: started with Wireless debugging, it lets you run from the phone the same commands you would run from a PC. GUZZOBOT uses it once, when you ask, to lift the block and turn NEXUS on in Accessibility. You can uninstall it afterwards.</string>
     <string name="nexus_shizuku_step_install">Install Shizuku from the Play Store.</string>
@@ -469,4 +469,17 @@
     <string name="nexus_shizuku_unlock">Unlock and turn on NEXUS</string>
     <string name="nexus_shizuku_done">Done: NEXUS is on in Accessibility.</string>
     <string name="nexus_shizuku_failed">It didn\'t work: %1$s</string>
+    <string name="nexus_listen">Always listening</string>
+    <string name="nexus_listen_why">After the first tap on the G the microphone stays open while NEXUS works: say «stop», «yes», «the second photo» or «use Looks» without touching anything. The red dot on the G means it can hear you. It pauses after two minutes with nothing to do; «stop listening» or a tap on the G while it listens turns it off.</string>
+    <string name="nexus_listening_on">I\'m listening. Talk to me whenever you like, even while I work.</string>
+    <string name="nexus_ear_off">Microphone off: tap the G to talk to me.</string>
+    <string name="nexus_ear_paused">Microphone paused: tap the G when you want to talk.</string>
+    <string name="nexus_say_yes">or say «yes» or «no»</string>
+    <string name="nexus_log_title">NEXUS recent steps (%1$d)</string>
+    <string name="nexus_log_why">What it heard, what the model answered and which move it made. If something goes wrong, copy it and send it: it shows right away where it got stuck. It stays on the phone only, while the app is open.</string>
+    <string name="nexus_log_show">Show</string>
+    <string name="nexus_log_hide">Hide</string>
+    <string name="nexus_log_copy">Copy</string>
+    <string name="nexus_log_clear">Clear</string>
+    <string name="nexus_log_copied">Log copied</string>
 </resources>

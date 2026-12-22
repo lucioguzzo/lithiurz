@@ -2831,6 +2831,7 @@ class ChatViewModel(
     fun setNexusMode(value: String) = viewModelScope.launch { settingsStore.setNexusMode(value) }
 
     fun setNexusSpeak(value: Boolean) = viewModelScope.launch { settingsStore.setNexusSpeak(value) }
+    fun setNexusListen(value: Boolean) = viewModelScope.launch { settingsStore.setNexusListen(value) }
 
     fun setNexusCountdown(value: Boolean) = viewModelScope.launch { settingsStore.setNexusCountdown(value) }
 
