@@ -53,6 +53,9 @@ class MainActivity : ComponentActivity() {
                 ?.takeIf { AgentGift.contains(it) }
         val shared = incoming?.takeUnless { gift != null }
         val sharedFile = sharedStream(intent)
+        // Dall'icona di NEXUS, quando manca qualcosa per accenderlo: si apre la sua scheda.
+        val openNexus = intent?.getBooleanExtra(EXTRA_OPEN_NEXUS, false) == true
+        com.lucio.guzzobot.service.guide.NexusEntry.publish(this)
 
         setContent {
             val viewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
@@ -76,6 +79,7 @@ class MainActivity : ComponentActivity() {
                         sharedText = shared,
                         sharedFile = sharedFile,
                         openFree = openFree,
+                        openGuide = openNexus,
                     )
                     // Solo quando le impostazioni sono state lette: finché è
                     // null non si sa, e indovinare farebbe lampeggiare il
@@ -142,5 +146,10 @@ class MainActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         val uri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return null
         return uri to type
+    }
+
+    companion object {
+        /** Apre direttamente la scheda di NEXUS. */
+        const val EXTRA_OPEN_NEXUS = "open_nexus"
     }
 }

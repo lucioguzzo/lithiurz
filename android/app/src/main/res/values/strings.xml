@@ -472,7 +472,7 @@
     <string name="nexus_shizuku_done">Fatto: NEXUS è attivo in Accessibilità.</string>
     <string name="nexus_shizuku_failed">Non ci sono riuscito: %1$s</string>
     <string name="nexus_listen">Ascolto continuo</string>
-    <string name="nexus_listen_why">Dopo il primo tocco della G il microfono resta aperto anche mentre NEXUS lavora: gli dici «stop», «sì», «la seconda foto» o «usa Effetti» senza toccare niente. Il puntino rosso sulla G vuol dire che ti sente. Si mette in pausa dopo due minuti senza niente da fare; «smetti di ascoltare» o un tocco sulla G mentre ascolta lo spengono.</string>
+    <string name="nexus_listen_why">Dopo il primo tocco della G il microfono resta aperto anche mentre NEXUS lavora: gli dici «stop», «sì», «la seconda foto» o «usa Effetti» senza toccare niente. Quando ha finito, per un compito nuovo comincia con «Nexus…» (o tocca la G): così non risponde a chi parla nella stanza. Il puntino rosso sulla G vuol dire che ti sente; si mette in pausa dopo due minuti senza niente da fare.</string>
     <string name="nexus_listening_on">Ti ascolto. Parlami quando vuoi, anche mentre lavoro.</string>
     <string name="nexus_ear_off">Microfono spento: tocca la G per parlarmi.</string>
     <string name="nexus_ear_paused">Microfono in pausa: tocca la G quando vuoi parlarmi.</string>
@@ -484,4 +484,19 @@
     <string name="nexus_log_copy">Copia</string>
     <string name="nexus_log_clear">Svuota</string>
     <string name="nexus_log_copied">Registro copiato</string>
+    <string name="nexus_no_eyes">Senza il permesso di Accessibilità non vedo lo schermo: riattivalo nella scheda di NEXUS, oppure avvia NEXUS dall\'app.</string>
+    <string name="nexus_launch_need_overlay">NEXUS ha bisogno del permesso «Mostra sopra le altre app»: concedilo qui.</string>
+    <string name="nexus_shortcut_long">Avvia NEXUS</string>
+    <string name="nexus_tile_on">Acceso</string>
+    <string name="nexus_tile_off">Spento</string>
+    <string name="nexus_anywhere_title">Accendilo senza aprire GUZZOBOT</string>
+    <string name="nexus_anywhere_why">NEXUS può partire da un\'icona tutta sua sulla schermata Home o da un riquadro nella tendina delle impostazioni rapide. Se è già acceso, l\'icona lo mette in ascolto; il riquadro lo accende e lo spegne.</string>
+    <string name="nexus_anywhere_no_prompt">Con NEXUS attivo in Accessibilità parte con un tocco: lo schermo lo fotografa l\'accessibilità, senza la richiesta di condivisione a ogni avvio.</string>
+    <string name="nexus_anywhere_prompt">Senza il permesso di Accessibilità, a ogni avvio Android chiede il consenso a condividere lo schermo.</string>
+    <string name="nexus_pin_home">Aggiungi NEXUS alla schermata Home</string>
+    <string name="nexus_pin_failed">Il launcher non ha accettato l\'icona: tieni premuta l\'icona di GUZZOBOT e trascina «NEXUS» sulla schermata Home.</string>
+    <string name="nexus_add_tile">Aggiungi NEXUS alle impostazioni rapide</string>
+    <string name="nexus_tile_added">NEXUS è nella tendina</string>
+    <string name="nexus_tile_manual">Per la tendina: aprila, tocca la matita (modifica) e trascina il riquadro NEXUS tra quelli attivi.</string>
+    <string name="nexus_anywhere_longpress">Anche tenendo premuta l\'icona di GUZZOBOT compare «NEXUS».</string>
 </resources>

@@ -276,8 +276,9 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             return reply
         }
         val fixed = parse(retry, mode, elements)
-        if (fixed.action == null && !fixed.done) return reply.copy(raw = "$raw\n[riprova] $retry")
-        return fixed.copy(say = fixed.say.takeUnless { it == FALLBACK } ?: reply.say, raw = "$raw\n[riprova] $retry")
+        val both = "${raw.ifBlank { EMPTY }}\n[riprova] ${retry.ifBlank { EMPTY }}"
+        if (fixed.action == null && !fixed.done) return reply.copy(raw = both)
+        return fixed.copy(say = fixed.say.takeUnless { it == FALLBACK } ?: reply.say, raw = both)
     }
 
     /** Il modello ha detto «faccio X» senza metterlo in "action", o non ha usato il JSON. */
@@ -508,7 +509,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         private const val MAX_SAY = 600
         private const val MAX_LABEL = 40
         private const val MAX_HISTORY = 6
-        private const val MAX_TOKENS = 700
+        private const val MAX_TOKENS = 2048
         private const val MAX_TYPED = 500
         private val DIRECTIONS = setOf("up", "down", "left", "right")
         private val DIRECTION_WORDS = mapOf("giu" to "down", "giù" to "down", "basso" to "down", "su" to "up", "alto" to "up", "sinistra" to "left", "destra" to "right")
@@ -547,6 +548,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
                 else -> null
             }
         }
+        private const val EMPTY = "(risposta vuota: il modello non ha scritto niente)"
         private const val FALLBACK = "Non sono riuscito a capire lo schermo: riprova."
 
         internal fun system(mode: NexusMode) = if (mode.acts) "$BASE\n\n$ACT" else "$BASE\n\n$GUIDE"

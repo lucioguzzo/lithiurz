@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Le mani di NEXUS: gesti e scrittura nei campi, nessun ascolto degli eventi. -->
+<!-- Le mani di NEXUS: gesti, scrittura nei campi e foto dello schermo quando lavora; nessun ascolto degli eventi. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
     android:description="@string/nexus_hands_description"
     android:notificationTimeout="300" />

@@ -67,6 +67,7 @@ import com.lucio.guzzobot.R
 import com.lucio.guzzobot.data.usage.Money
 import com.lucio.guzzobot.data.guide.NexusLog
 import com.lucio.guzzobot.data.guide.NexusMode
+import com.lucio.guzzobot.service.guide.NexusEntry
 import com.lucio.guzzobot.service.guide.NexusHands
 import com.lucio.guzzobot.service.guide.ShizukuUnlock
 import kotlinx.coroutines.launch
@@ -429,8 +430,13 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                         ) {
                             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                        askScreen.launch(manager.createScreenCaptureIntent())
+                        // Con le mani attive le foto le scatta l'accessibilità: niente richiesta di condivisione.
+                        if (NexusHands.canShoot) {
+                            ScreenGuideService.startWithHands(context)
+                        } else {
+                            val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                            askScreen.launch(manager.createScreenCaptureIntent())
+                        }
                     },
                     enabled = overlayOk && chosen != null,
                     shape = RoundedCornerShape(14.dp),
@@ -440,9 +446,72 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 ) { Text(stringResource(R.string.guide_start)) }
             }
 
+            Anywhere(handsOk = handsOk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+
             StepLog()
         }
     }
+}
+
+/** Le strade per accendere NEXUS senza aprire GUZZOBOT. */
+@Composable
+private fun Anywhere(handsOk: Boolean) {
+    val context = LocalContext.current
+    Text(
+        text = stringResource(R.string.nexus_anywhere_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    Text(
+        text = stringResource(R.string.nexus_anywhere_why),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        text = stringResource(if (handsOk) R.string.nexus_anywhere_no_prompt else R.string.nexus_anywhere_prompt),
+        style = MaterialTheme.typography.bodySmall,
+        color = if (handsOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    if (NexusEntry.canPin(context)) {
+        OutlinedButton(
+            onClick = {
+                if (!NexusEntry.pin(context)) {
+                    Toast.makeText(context, R.string.nexus_pin_failed, Toast.LENGTH_LONG).show()
+                }
+            },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+        ) { Text(stringResource(R.string.nexus_pin_home)) }
+    }
+    if (NexusEntry.canAskTile) {
+        OutlinedButton(
+            onClick = {
+                NexusEntry.askTile(context) { added ->
+                    if (added) Toast.makeText(context, R.string.nexus_tile_added, Toast.LENGTH_SHORT).show()
+                }
+            },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+        ) { Text(stringResource(R.string.nexus_add_tile)) }
+    } else {
+        Text(
+            text = stringResource(R.string.nexus_tile_manual),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+    Text(
+        text = stringResource(R.string.nexus_anywhere_longpress),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 6.dp),
+    )
 }
 
 /**

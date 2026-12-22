@@ -9,6 +9,8 @@
     <!-- NEXUS: vedere lo schermo, sentire la voce, disegnare sopra le app. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- NEXUS avviato dall'icona senza microfono: resta acceso solo per la G sopra le app. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -84,7 +86,37 @@
         <service
             android:name=".service.guide.ScreenGuideService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection|microphone" />
+            android:foregroundServiceType="mediaProjection|microphone|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Assistente sullo schermo avviato dall'utente: mostra la bolla di NEXUS sopra le altre app finché l'utente non lo chiude." />
+        </service>
+
+        <!-- NEXUS senza aprire GUZZOBOT: icona sulla Home, tendina, scorciatoia dell'icona. -->
+        <activity
+            android:name=".service.guide.NexusLaunchActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:icon="@drawable/ic_nexus_shortcut"
+            android:label="@string/guide_title"
+            android:taskAffinity="com.lucio.guzzobot.nexus"
+            android:theme="@style/Theme.GuzzoBot.Launch">
+            <intent-filter>
+                <action android:name="com.lucio.guzzobot.nexus.LAUNCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".service.guide.NexusTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_nexus_tile"
+            android:label="@string/guide_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <!-- Shizuku consegna qui il suo canale, solo se l'utente l'ha installato e autorizza GUZZOBOT. -->
         <provider

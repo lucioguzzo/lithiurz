@@ -7,6 +7,23 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.5 — NEXUS senza aprire GUZZOBOT
+
+- **Un'icona tutta sua sulla schermata Home**, un **riquadro nella tendina**
+  delle impostazioni rapide e la voce «NEXUS» tenendo premuta l'icona di
+  GUZZOBOT. Si aggiungono dalla scheda di NEXUS. L'icona lo accende (o, se è
+  già acceso, lo mette in ascolto); il riquadro lo accende e lo spegne.
+- **Niente più richiesta di condivisione dello schermo** quando NEXUS è attivo in
+  Accessibilità (Android 11+): le foto dello schermo le scatta l'accessibilità,
+  solo quando lavora. Senza quel permesso resta la strada di prima, col consenso
+  a ogni avvio.
+- **Risponde solo a te.** Con l'ascolto continuo, quando ha finito un compito
+  non manda più al modello tutto quello che si sente nella stanza: per un
+  compito nuovo si comincia con «Nexus…» (anche «Ciao Nexus…») o si tocca la G.
+  Mentre lavora, aspetta un sì o ha appena fatto una domanda, ascolta tutto.
+- **Più spazio per pensare.** I modelli che «ragionano» consumavano tutto il
+  budget prima di rispondere e restituivano una risposta vuota: il limite sale.
+
 ## Novità della 7.4.1 — NEXUS non si limita più a dire cosa farebbe
 
 La causa vera del «dice "apro Chrome" e non lo apre»: i turni precedenti di NEXUS

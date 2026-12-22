@@ -54,6 +54,7 @@ fun GuzzoBotNavHost(
     sharedText: String?,
     sharedFile: Pair<Uri, String>? = null,
     openFree: Boolean = false,
+    openGuide: Boolean = false,
     navController: NavHostController = rememberNavController(),
 ) {
 
@@ -76,6 +77,10 @@ fun GuzzoBotNavHost(
     // Chi esce dal primo avvio chiedendo gli altri gratuiti ci arriva diretto.
     LaunchedEffect(openFree) {
         if (openFree) navController.navigate(Routes.FREE)
+    }
+
+    LaunchedEffect(openGuide) {
+        if (openGuide) navController.navigate(Routes.GUIDE)
     }
 
     NavHost(navController = navController, startDestination = Routes.CHAT) {

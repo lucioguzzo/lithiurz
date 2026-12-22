@@ -38,6 +38,7 @@ import com.lucio.guzzobot.data.guide.Quick
 import com.lucio.guzzobot.data.guide.QuickCommands
 import com.lucio.guzzobot.data.guide.ScreenElement
 import com.lucio.guzzobot.data.guide.ScreenGuide
+import com.lucio.guzzobot.data.guide.WakeWord
 import com.lucio.guzzobot.data.media.DeviceListener
 import com.lucio.guzzobot.data.media.DeviceSpeaker
 import com.lucio.guzzobot.data.model.AppSettings
@@ -112,6 +113,9 @@ class ScreenGuideService : Service() {
     private var earFailures = 0
     private var lastVoiceAt = 0L
     private var lastAskAt = 0L
+
+    /** Fino a quando la prima frase vale anche senza dire «Nexus»: dopo un tocco della G. */
+    private var calledUntil = 0L
 
     /** La voce del telefono sta parlando (o sta per farlo): il microfono aspetta. */
     private var mouthBusy = false
@@ -194,12 +198,17 @@ class ScreenGuideService : Service() {
     }
 
     private fun start(intent: Intent) {
-        if (projection != null) return
+        if (overlay != null) return
         val code = intent.getIntExtra(EXTRA_CODE, 0)
         @Suppress("DEPRECATION")
         val data = intent.getParcelableExtra<Intent>(EXTRA_DATA)
-        if (data == null || !Settings.canDrawOverlays(this)) {
+        if (!Settings.canDrawOverlays(this)) {
             stopSelf()
+            return
+        }
+        // Senza il consenso alla condivisione dello schermo si fotografa con le mani di NEXUS.
+        if (data == null) {
+            if (NexusHands.canShoot) startWithHands() else stopSelf()
             return
         }
         // Prima la notifica e il tipo di servizio, poi la proiezione: su
@@ -238,6 +247,32 @@ class ScreenGuideService : Service() {
         )
         val (w, h, dpi) = screenSize()
         capture = ScreenCapture(granted).also { it.start(w, h, dpi) }
+        showOverlay(w, h)
+    }
+
+    /**
+     * L'avvio senza condivisione dello schermo: le foto le scatta l'accessibilità.
+     * È quello che permette di accendere NEXUS da un'icona o dalla tendina.
+     */
+    private fun startWithHands() {
+        val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        val type = when {
+            micGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            else -> 0
+        }
+        runCatching {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(getString(R.string.guide_running)), type)
+        }.onFailure {
+            stopSelf()
+            return
+        }
+        val (w, h, _) = screenSize()
+        showOverlay(w, h)
+    }
+
+    private fun showOverlay(w: Int, h: Int) {
         overlay = GuideOverlay(
             context = this,
             onTap = ::tap,
@@ -251,6 +286,7 @@ class ScreenGuideService : Service() {
             it.update { ui -> ui.copy(caption = getString(R.string.guide_hint_tap), screenWidth = w, screenHeight = h) }
         }
         running.value = true
+        refreshTile(this)
         scope.launch { settings = (application as GuzzoBotApp).container.settingsStore.settings.first() }
     }
 
@@ -305,6 +341,7 @@ class ScreenGuideService : Service() {
             return
         }
         conversing = settings.nexusListen
+        calledUntil = SystemClock.uptimeMillis() + CALLED_MS
         earFailures = 0
         lastVoiceAt = SystemClock.uptimeMillis()
         earJob?.cancel()
@@ -387,6 +424,16 @@ class ScreenGuideService : Service() {
      */
     private fun heard(text: String, typed: Boolean = false) {
         val hands = NexusHands.instance
+        // Con il microfono sempre aperto si sente anche chi parla nella stanza: quando
+        // NEXUS non sta lavorando, risponde solo se lo si chiama per nome o si è appena
+        // toccata la G. «Stop» vale sempre.
+        if (!typed && conversing && !listening() && QuickCommands.match(text) != Quick.STOP &&
+            !(pendingAction != null && (QuickCommands.isYes(text) || QuickCommands.isNo(text))) &&
+            !WakeWord.calls(text)
+        ) {
+            NexusLog.add("ignorato", "$text (non rivolto a NEXUS: inizia con «Nexus»)")
+            return
+        }
         NexusLog.add(if (typed) "scritto" else "sentito", text)
         // Il sì (o il no) a voce per la mossa che aspetta, come i pulsanti del pop-up.
         if (pendingAction != null) {
@@ -442,6 +489,17 @@ class ScreenGuideService : Service() {
      * corregge o completa l'obiettivo, che non si perde. Altrimenti è un
      * compito nuovo.
      */
+    /**
+     * NEXUS aspetta di sentire qualcosa: lo si è appena chiamato toccando la G,
+     * sta lavorando, aspetta un sì, o ha appena fatto una domanda.
+     */
+    private fun listening(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val asked = last?.let { !it.done && it.say.trim().endsWith("?") } == true && now - lastAskAt < ANSWER_MS
+        return now < calledUntil || turn?.isActive == true || pendingAction != null || asked ||
+            (last?.done == false && goal.isNotBlank() && now - lastAskAt < ANSWER_MS)
+    }
+
     private fun request(text: String, typed: Boolean) {
         val recent = SystemClock.uptimeMillis() - lastAskAt < CONTEXT_MS
         val midTask = goal.isNotBlank() && (
@@ -524,13 +582,28 @@ class ScreenGuideService : Service() {
             val snapshot = NexusHands.instance?.let { hands ->
                 withContext(Dispatchers.Default) { runCatching { hands.snapshot(sw, sh) }.getOrNull() }
             }
-            val frame = withContext(Dispatchers.Default) { capture?.frame() }
+            val projected = capture
+            val frame = if (projected != null) {
+                withContext(Dispatchers.Default) { projected.frame() }
+            } else {
+                NexusHands.instance?.screenshot()
+            }
             shown.reveal()
             val elements = snapshot?.elements.orEmpty()
             elementNodes = snapshot?.nodes.orEmpty()
             checkLastTap(ScreenElement.fingerprint(elements))
             if (frame == null) {
-                say(getString(R.string.guide_no_frame))
+                val hands = NexusHands.instance
+                say(
+                    getString(
+                        when {
+                            projected != null -> R.string.guide_no_frame
+                            hands == null -> R.string.nexus_no_eyes
+                            hands.lastShot == NexusHands.Shot.PROTECTED -> R.string.guide_protected
+                            else -> R.string.guide_no_frame
+                        },
+                    ),
+                )
                 return@launch
             }
             if (ScreenCapture.looksBlank(frame)) {
@@ -916,6 +989,7 @@ class ScreenGuideService : Service() {
 
     override fun onDestroy() {
         running.value = false
+        refreshTile(this)
         turn?.cancel()
         followUp?.cancel()
         conversing = false
@@ -958,6 +1032,8 @@ class ScreenGuideService : Service() {
         private const val EAR_IDLE_MS = 120_000L
         private const val CONTEXT_MS = 300_000L
         private const val MAX_ADDITIONS = 4
+        private const val CALLED_MS = 20_000L
+        private const val ANSWER_MS = 60_000L
 
         private val running = MutableStateFlow(false)
 
@@ -973,8 +1049,31 @@ class ScreenGuideService : Service() {
             ContextCompat.startForegroundService(context, intent)
         }
 
+        /** L'avvio senza consenso alla condivisione: serve NEXUS attivo in Accessibilità (Android 11+). */
+        fun startWithHands(context: Context) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, ScreenGuideService::class.java).setAction(ACTION_START),
+            )
+        }
+
+        /** Come toccare la G: NEXUS si mette in ascolto. */
+        fun talk(context: Context) {
+            context.startService(Intent(context, ScreenGuideService::class.java).setAction(ACTION_TALK))
+        }
+
         fun stop(context: Context) {
             context.startService(Intent(context, ScreenGuideService::class.java).setAction(ACTION_STOP))
+        }
+
+        /** Il riquadro nella tendina mostra se NEXUS è acceso. */
+        fun refreshTile(context: Context) {
+            runCatching {
+                android.service.quicksettings.TileService.requestListeningState(
+                    context,
+                    android.content.ComponentName(context, NexusTileService::class.java),
+                )
+            }
         }
     }
 }

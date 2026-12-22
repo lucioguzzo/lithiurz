@@ -4,11 +4,13 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.lucio.guzzobot.data.guide.ScreenElement
@@ -41,6 +43,72 @@ class NexusHands : AccessibilityService() {
     override fun onDestroy() {
         instance = null
         super.onDestroy()
+    }
+
+    /** Com'è andata l'ultima foto dello schermo presa da qui. */
+    enum class Shot { OK, PROTECTED, FAILED }
+
+    @Volatile
+    var lastShot: Shot = Shot.OK
+        private set
+
+    /**
+     * La foto dello schermo presa dall'accessibilità (Android 11 e seguenti):
+     * niente richiesta di condivisione dello schermo a ogni avvio, ed è ciò che
+     * permette di avviare NEXUS da un'icona o dalla tendina senza aprire l'app.
+     * Le schermate protette (banche, password) non si fotografano.
+     */
+    suspend fun screenshot(): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            lastShot = Shot.FAILED
+            return null
+        }
+        repeat(2) { attempt ->
+            val (bitmap, error) = shootOnce()
+            if (bitmap != null) {
+                lastShot = Shot.OK
+                return bitmap
+            }
+            when (error) {
+                ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> {
+                    lastShot = Shot.PROTECTED
+                    return null
+                }
+                // Android concede una foto ogni terzo di secondo circa: si aspetta e si riprova.
+                ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT -> if (attempt == 0) kotlinx.coroutines.delay(SHOT_GAP_MS)
+                else -> {
+                    lastShot = Shot.FAILED
+                    return null
+                }
+            }
+        }
+        lastShot = Shot.FAILED
+        return null
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun shootOnce(): Pair<Bitmap?, Int> = suspendCancellableCoroutine { cont ->
+        runCatching {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        val buffer = result.hardwareBuffer
+                        // La foto arriva in memoria grafica: la si copia per poterci disegnare sopra i numeri.
+                        val bitmap = runCatching {
+                            Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                        }.getOrNull()
+                        buffer.close()
+                        if (cont.isActive) cont.resume(bitmap to if (bitmap == null) -1 else 0)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        if (cont.isActive) cont.resume(null to errorCode)
+                    }
+                },
+            )
+        }.onFailure { if (cont.isActive) cont.resume(null to -1) }
     }
 
     /** Gli elementi visibili, numerati, e i nodi che li rappresentano. */
@@ -251,6 +319,11 @@ class NexusHands : AccessibilityService() {
         private const val MAX_SCAN = 400
         private const val MAX_LABEL = 40
         private const val MIN_SIDE_PX = 8
+        private const val SHOT_GAP_MS = 400L
+
+        /** Può fotografare lo schermo da sé: acceso, collegato e su Android 11 o seguenti. */
+        val canShoot: Boolean
+            get() = instance != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
         /** Il servizio acceso e collegato, se l'utente l'ha attivato in Accessibilità. */
         @Volatile

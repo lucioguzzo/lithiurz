@@ -352,4 +352,19 @@ class ScreenGuideTest {
         val raw = "Apro la terza foto."
         assertFalse(guide.needsRepair(raw, guide.parse(raw, NexusMode.GUIDE, snapseed), NexusMode.GUIDE))
     }
+
+    @Test
+    fun `da fermo risponde solo se lo si chiama per nome`() {
+        listOf(
+            "Ciao Nexus fai una cosa per me Apri Chrome",
+            "Nexus, apri Snapseed",
+            "ehi nexus cerca un hard disk",
+            "Lexus apri le impostazioni",
+            "next us apri chrome",
+            "NEXUS: torna alla home",
+        ).forEach { assertTrue(it, com.lucio.guzzobot.data.guide.WakeWord.calls(it)) }
+        // Quello che si sente nella stanza (dal registro dei passi dell'utente) non lo chiama.
+        listOf("grande solo per un compleanno", "sono un orologio", "mamma mamma", "programmi", "posso passare di qua ok", "il nexus del problema")
+            .forEach { assertFalse(it, com.lucio.guzzobot.data.guide.WakeWord.calls(it)) }
+    }
 }

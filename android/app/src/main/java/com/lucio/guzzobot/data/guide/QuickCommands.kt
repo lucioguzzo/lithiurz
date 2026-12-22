@@ -79,3 +79,23 @@ object QuickCommands {
         return null
     }
 }
+
+/**
+ * «Nexus, …»: il nome con cui lo si chiama quando non sta lavorando. Il
+ * riconoscimento vocale lo scrive in molti modi («Lexus», «Next us», «Nexo»),
+ * e spesso preceduto da un saluto: «Ciao Nexus», «Ehi Nexus».
+ */
+object WakeWord {
+    private val pattern = Regex(
+        """^(?:(?:ciao|ehi|ehy|hey|ei|ok|okay|allora|senti)\s+)?""" +
+            """(?:nexus|nexsus|nexuss|neksus|nexos?|nexis|nexxus|lexus|next\s?us|ne\s?xus|nex)\b""",
+    )
+
+    fun calls(text: String): Boolean {
+        val t = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
+            .replace(Regex("""\p{M}+"""), "")
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .trim()
+        return pattern.containsMatchIn(t)
+    }
+}

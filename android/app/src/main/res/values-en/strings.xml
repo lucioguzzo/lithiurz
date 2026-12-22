@@ -470,7 +470,7 @@
     <string name="nexus_shizuku_done">Done: NEXUS is on in Accessibility.</string>
     <string name="nexus_shizuku_failed">It didn\'t work: %1$s</string>
     <string name="nexus_listen">Always listening</string>
-    <string name="nexus_listen_why">After the first tap on the G the microphone stays open while NEXUS works: say «stop», «yes», «the second photo» or «use Looks» without touching anything. The red dot on the G means it can hear you. It pauses after two minutes with nothing to do; «stop listening» or a tap on the G while it listens turns it off.</string>
+    <string name="nexus_listen_why">After the first tap on the G the microphone stays open while NEXUS works: say «stop», «yes», «the second photo» or «use Looks» without touching anything. When it\'s done, start a new task with «Nexus…» (or tap the G), so it doesn\'t answer other people in the room. The red dot on the G means it can hear you; it pauses after two minutes with nothing to do.</string>
     <string name="nexus_listening_on">I\'m listening. Talk to me whenever you like, even while I work.</string>
     <string name="nexus_ear_off">Microphone off: tap the G to talk to me.</string>
     <string name="nexus_ear_paused">Microphone paused: tap the G when you want to talk.</string>
@@ -482,4 +482,19 @@
     <string name="nexus_log_copy">Copy</string>
     <string name="nexus_log_clear">Clear</string>
     <string name="nexus_log_copied">Log copied</string>
+    <string name="nexus_no_eyes">Without the Accessibility permission I can\'t see the screen: turn it back on in the NEXUS card, or start NEXUS from the app.</string>
+    <string name="nexus_launch_need_overlay">NEXUS needs the «Display over other apps» permission: grant it here.</string>
+    <string name="nexus_shortcut_long">Start NEXUS</string>
+    <string name="nexus_tile_on">On</string>
+    <string name="nexus_tile_off">Off</string>
+    <string name="nexus_anywhere_title">Start it without opening GUZZOBOT</string>
+    <string name="nexus_anywhere_why">NEXUS can start from its own icon on the Home screen or from a Quick Settings tile. If it\'s already on, the icon makes it listen; the tile turns it on and off.</string>
+    <string name="nexus_anywhere_no_prompt">With NEXUS on in Accessibility it starts with one tap: the screen is captured through accessibility, with no screen-sharing prompt each time.</string>
+    <string name="nexus_anywhere_prompt">Without the Accessibility permission, Android asks to share the screen every time it starts.</string>
+    <string name="nexus_pin_home">Add NEXUS to the Home screen</string>
+    <string name="nexus_pin_failed">The launcher didn\'t accept the icon: long-press the GUZZOBOT icon and drag «NEXUS» to the Home screen.</string>
+    <string name="nexus_add_tile">Add NEXUS to Quick Settings</string>
+    <string name="nexus_tile_added">NEXUS is in Quick Settings</string>
+    <string name="nexus_tile_manual">For Quick Settings: open the shade, tap the pencil (edit) and drag the NEXUS tile among the active ones.</string>
+    <string name="nexus_anywhere_longpress">Long-pressing the GUZZOBOT icon also shows «NEXUS».</string>
 </resources>
