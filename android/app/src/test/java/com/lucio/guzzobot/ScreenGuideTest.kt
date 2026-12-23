@@ -570,4 +570,61 @@ class ScreenGuideTest {
             variant.split(' ').forEach { piece -> assertTrue("$piece non è nel vocabolario", piece in tokens) }
         }
     }
+
+    @Test
+    fun `draw legge i tratti in millesimi e li porta in frazioni`() {
+        val raw = """{"say":"Disegno","action":{"type":"draw","strokes":[[[100,200],[300,400],[500,200]],[[10,10],[20,20]]]},"done":false}"""
+        val reply = guide.parse(raw, NexusMode.AUTO)
+        val action = reply.action!!
+        assertEquals(ActType.DRAW, action.type)
+        assertEquals(2, action.strokes.size)
+        assertEquals(0.1f, action.strokes[0][0].x, 0.001f)
+        assertEquals(0.4f, action.strokes[0][1].y, 0.001f)
+        assertEquals("draw 2 tratti", action.summary())
+    }
+
+    @Test
+    fun `draw accetta un tratto solo, i punti come oggetti e il trascinamento`() {
+        val single = guide.parse("""{"say":"x","action":{"type":"disegna","points":[[100,100],[900,900]]}}""", NexusMode.AUTO)
+        assertEquals(1, single.action!!.strokes.size)
+        val flat = guide.parse("""{"say":"x","action":{"type":"draw","strokes":[[100,100],[200,300],[400,500]]}}""", NexusMode.AUTO)
+        assertEquals(1, flat.action!!.strokes.size)
+        assertEquals(3, flat.action!!.strokes[0].size)
+        val objects = guide.parse("""{"say":"x","action":{"type":"draw","strokes":[[{"x":100,"y":100},{"x":500,"y":500}]]}}""", NexusMode.AUTO)
+        assertEquals(2, objects.action!!.strokes[0].size)
+        val drag = guide.parse("""{"say":"x","action":{"type":"drag","from":[100,500],"to":[900,500]}}""", NexusMode.AUTO)
+        assertEquals(ActType.DRAW, drag.action!!.type)
+        assertEquals(0.9f, drag.action!!.strokes[0][1].x, 0.001f)
+    }
+
+    @Test
+    fun `draw senza tratti validi non e una mossa, e si concatena in then`() {
+        val empty = guide.parse("""{"say":"x","action":{"type":"draw","strokes":[[[100,100]]]}}""", NexusMode.AUTO)
+        assertEquals(null, empty.action)
+        val chained = guide.parse(
+            """{"say":"x","action":{"type":"draw","strokes":[[[1,1],[500,500]]]},"then":[{"type":"draw","strokes":[[[600,600],[700,700]]]}]}""",
+            NexusMode.AUTO,
+        )
+        assertEquals(1, chained.then.size)
+        assertEquals(ActType.DRAW, chained.then.first().type)
+    }
+
+    @Test
+    fun `le domande i si e i rumori non si accumulano nell obiettivo`() {
+        assertFalse(ScreenGuide.addsToGoal("sì"))
+        assertFalse(ScreenGuide.addsToGoal("continua"))
+        assertFalse(ScreenGuide.addsToGoal("13:15"))
+        assertFalse(ScreenGuide.addsToGoal("perché vuoi solo toccare e non tracciare"))
+        assertFalse(ScreenGuide.addsToGoal("come mai ci metti tanto?"))
+        assertTrue(ScreenGuide.addsToGoal("disegnami un gatto però fallo con un programma di disegno"))
+        assertTrue(ScreenGuide.addsToGoal("usa il colore rosso"))
+    }
+
+    @Test
+    fun `un tocco senza dove toccare si fa richiedere`() {
+        val raw = """{"say":"Scelgo la tela 1:1","action":{"type":"tap","label":"1:1 (2K) 2048 x 2048"},"done":false}"""
+        val reply = guide.parse(raw, NexusMode.AUTO)
+        assertEquals(null, reply.action)
+        assertTrue(guide.needsRepair(raw, reply, NexusMode.AUTO))
+    }
 }

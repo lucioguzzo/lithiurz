@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.lucio.guzzobot.data.guide.ScreenElement
 import kotlin.coroutines.resume
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
@@ -258,6 +259,27 @@ class NexusHands : AccessibilityService() {
         return gesture(path, SWIPE_MS)
     }
 
+    /**
+     * Trascina il dito lungo ogni tratto, uno dopo l'altro: disegnare su una
+     * tela, spostare un oggetto o un cursore, firmare. La velocità dipende dalla
+     * lunghezza, così le app di disegno vedono un tratto e non un salto.
+     */
+    suspend fun draw(strokes: List<List<Pair<Float, Float>>>): Boolean {
+        var all = true
+        for (stroke in strokes) {
+            if (stroke.size < 2) continue
+            val path = Path().apply {
+                moveTo(stroke[0].first.coerceAtLeast(0f), stroke[0].second.coerceAtLeast(0f))
+                stroke.drop(1).forEach { (x, y) -> lineTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }
+            }
+            val length = stroke.zipWithNext { a, b -> kotlin.math.hypot(b.first - a.first, b.second - a.second) }.sum()
+            val duration = (length / DRAW_PX_PER_MS).toLong().coerceIn(DRAW_MIN_MS, DRAW_MAX_MS)
+            if (!gesture(path, duration)) all = false
+            delay(DRAW_GAP_MS)
+        }
+        return all
+    }
+
     fun back(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
     fun home(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
@@ -314,6 +336,10 @@ class NexusHands : AccessibilityService() {
         private const val TAP_MS = 60L
         private const val LONG_PRESS_MS = 750L
         private const val SWIPE_MS = 380L
+        private const val DRAW_PX_PER_MS = 1.5f
+        private const val DRAW_MIN_MS = 120L
+        private const val DRAW_MAX_MS = 3_000L
+        private const val DRAW_GAP_MS = 60L
         private const val MAX_DEPTH = 40
         private const val MAX_ELEMENTS = 60
         private const val MAX_SCAN = 400

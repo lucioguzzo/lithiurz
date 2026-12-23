@@ -158,7 +158,10 @@ object Sensitive {
 }
 
 /** Le mosse che NEXUS sa fare sullo schermo, una per turno. */
-enum class ActType { TAP, LONG_PRESS, TYPE, SCROLL, BACK, HOME, OPEN_APP, APP_DRAWER, WAIT }
+enum class ActType { TAP, LONG_PRESS, TYPE, SCROLL, BACK, HOME, OPEN_APP, APP_DRAWER, WAIT, DRAW }
+
+/** Un punto di un tratto, in frazioni dello schermo (0..1). */
+data class StrokePoint(val x: Float, val y: Float)
 
 /**
  * Una mossa proposta dal modello. Il bersaglio è in frazioni dello schermo,
@@ -174,6 +177,8 @@ data class GuideAction(
     val label: String = "",
     /** Il numero dell'elemento dell'elenco, quando il modello l'ha indicato così. */
     val element: Int? = null,
+    /** Per "draw": i tratti col dito, ognuno una linea che passa per i suoi punti. */
+    val strokes: List<List<StrokePoint>> = emptyList(),
 ) {
     /** Com'è andata, detto al modello nel turno dopo: solo testo, niente immagini. */
     fun summary(): String = buildString {
@@ -183,6 +188,7 @@ data class GuideAction(
             ActType.TYPE -> append(" \"").append(text).append('"').append(if (submit) " + invio" else "")
             ActType.SCROLL -> append(' ').append(direction)
             ActType.OPEN_APP -> append(' ').append(app)
+            ActType.DRAW -> append(' ').append(strokes.size).append(if (strokes.size == 1) " tratto" else " tratti")
             else -> Unit
         }
     }
@@ -230,6 +236,7 @@ data class GuideReply(
             }
             ActType.SCROLL -> put("direction", JsonPrimitive(a.direction))
             ActType.OPEN_APP -> put("app", JsonPrimitive(a.app))
+            ActType.DRAW -> put("strokes", JsonPrimitive(a.strokes.size))
             else -> Unit
         }
     }
@@ -282,6 +289,24 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             messages = messages,
             maxTokens = MAX_TOKENS,
         )
+        if (raw.isBlank()) {
+            // Risposta vuota: quasi sempre un modello che ragiona e ha finito lo spazio
+            // pensando. Si riprova una volta con più spazio, sulla stessa domanda.
+            val roomier = runCatching {
+                chatApi.complete(
+                    baseUrl = seat.baseUrl,
+                    apiKey = seat.apiKey,
+                    model = seat.model,
+                    messages = messages,
+                    maxTokens = MAX_TOKENS * ROOMIER,
+                )
+            }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                ""
+            }
+            val again = parse(roomier, mode, elements)
+            return again.copy(raw = "$EMPTY\n[più spazio] ${roomier.ifBlank { EMPTY }}")
+        }
         val reply = parse(raw, mode, elements)
         if (!needsRepair(raw, reply, mode)) return reply
         // Ha annunciato una mossa senza metterla nel JSON (o ha risposto a parole):
@@ -313,7 +338,10 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         val say = reply.say.trim()
         // Una domanda all'utente è una pausa voluta: si aspetta la risposta.
         if (say.endsWith("?")) return false
-        return JsonBlock.extract(raw, json) == null || ANNOUNCES.containsMatchIn(say.lowercase())
+        val root = JsonBlock.extract(raw, json) ?: return true
+        // Una mossa c'era ma non si può fare (un tocco senza dove): gliela si richiede.
+        if (ACTION_KEYS.any { root[it] is JsonObject }) return true
+        return ANNOUNCES.containsMatchIn(say.lowercase())
     }
 
     internal fun parse(
@@ -486,8 +514,52 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
                 .takeIf { it.isNotBlank() }?.let {
                 GuideAction(type, app = it.take(MAX_LABEL))
             }
+            ActType.DRAW -> strokesOf(item).takeIf { it.isNotEmpty() }?.let {
+                GuideAction(type, strokes = it, label = shownLabel)
+            }
             else -> GuideAction(type)
         }
+    }
+
+    /**
+     * I tratti di "draw": [[[x, y], [x, y], ...], ...] in millesimi dello schermo.
+     * Accetta anche un tratto solo ("points": [[x, y], ...]) e i punti come
+     * oggetti {"x": .., "y": ..}. Un tratto con meno di due punti non si disegna.
+     */
+    internal fun strokesOf(item: JsonObject): List<List<StrokePoint>> {
+        fun point(value: kotlinx.serialization.json.JsonElement): StrokePoint? {
+            val (x, y) = when (value) {
+                is JsonArray -> {
+                    val n = value.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
+                    if (n.size < 2) return null
+                    n[0] to n[1]
+                }
+                is JsonObject -> {
+                    val x = (value["x"] as? JsonPrimitive)?.doubleOrNull ?: return null
+                    val y = (value["y"] as? JsonPrimitive)?.doubleOrNull ?: return null
+                    x to y
+                }
+                else -> return null
+            }
+            // Millesimi, come i riquadri; frazioni se il modello le ha scritte così.
+            val scale = if (x <= 1.0 && y <= 1.0) 1.0 else 1000.0
+            return StrokePoint((x / scale).toFloat().coerceIn(0f, 1f), (y / scale).toFloat().coerceIn(0f, 1f))
+        }
+        fun stroke(value: kotlinx.serialization.json.JsonElement): List<StrokePoint>? {
+            val list = (value as? JsonArray) ?: (value as? JsonObject)?.let { o -> STROKE_POINT_KEYS.firstNotNullOfOrNull { o[it] as? JsonArray } }
+                ?: return null
+            return list.mapNotNull(::point).take(MAX_STROKE_POINTS).takeIf { it.size >= 2 }
+        }
+        STROKE_KEYS.firstNotNullOfOrNull { item[it] as? JsonArray }?.let { strokes ->
+            // Un tratto solo scritto direttamente come elenco di punti: [[x, y], [x, y]].
+            val single = strokes.firstOrNull()?.let { first -> point(first) != null && (first as? JsonArray)?.firstOrNull() is JsonPrimitive } == true
+            return if (single) listOfNotNull(stroke(strokes)) else strokes.mapNotNull(::stroke).take(MAX_STROKES)
+        }
+        STROKE_POINT_KEYS.firstNotNullOfOrNull { item[it] as? JsonArray }?.let { return listOfNotNull(stroke(it)) }
+        // Trascinare: da "from" a "to".
+        val from = item["from"]?.let(::point)
+        val to = item["to"]?.let(::point)
+        return if (from != null && to != null) listOf(listOf(from, to)) else emptyList()
     }
 
     /**
@@ -567,13 +639,14 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         private const val MAX_LABEL = 40
         private const val MAX_HISTORY = 6
         private const val MAX_TOKENS = 2048
+        private const val ROOMIER = 4
         private const val MAX_TYPED = 500
         private val DIRECTIONS = setOf("up", "down", "left", "right")
         private val OPPOSITE = mapOf("up" to "down", "down" to "up", "left" to "right", "right" to "left")
         private val DIRECTION_WORDS = mapOf("giu" to "down", "giù" to "down", "basso" to "down", "su" to "up", "alto" to "up", "sinistra" to "left", "destra" to "right")
         private val ACTION_KEYS = listOf("action", "actions", "next_action", "move", "mossa", "azione")
         private val THEN_KEYS = listOf("then", "next", "after", "poi", "dopo", "then_actions")
-        private val CHAINABLE = setOf(ActType.TAP, ActType.LONG_PRESS, ActType.TYPE, ActType.SCROLL, ActType.BACK, ActType.WAIT)
+        private val CHAINABLE = setOf(ActType.TAP, ActType.LONG_PRESS, ActType.TYPE, ActType.SCROLL, ActType.BACK, ActType.WAIT, ActType.DRAW)
 
         /** Mosse oltre la prima in un turno: di più sarebbe tirare a indovinare lo schermo. */
         const val MAX_CHAIN = 2
@@ -582,13 +655,18 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         private val LABEL_KEYS = listOf("label", "name_of_element", "element_label", "description", "etichetta")
         private val TEXT_KEYS = listOf("text", "value", "content", "testo")
         private val BOX_KEYS = listOf("box", "bbox", "bounds", "rect", "coordinates")
+        private val STROKE_KEYS = listOf("strokes", "paths", "lines", "tratti")
+        private val STROKE_POINT_KEYS = listOf("points", "path", "punti")
+        private const val MAX_STROKES = 16
+        private const val MAX_STROKE_POINTS = 64
         private val APP_KEYS = listOf("app", "app_name", "package", "name", "target")
         private val TAG = Regex("""\[([a-z_]+(?:\s[^\]]*)?)]""")
         private val ANNOUNCES = Regex(
             """\b(apro|tocco|clicco|premo|scrivo|digito|cerco|scorro|vado|torno|seleziono|avvio|lancio|entro|""" +
                 """inserisco|faccio|tengo premuto|open|opening|tap|tapping|click|press|type|scroll|i'll|i will|let me)\b""",
         )
-        private const val REPAIR = "Nella risposta manca la mossa. Rispondi di nuovo, SOLO con il JSON richiesto, " +
+        private const val REPAIR = "Nella risposta manca la mossa, o non si può eseguire (un tocco va indicato con " +
+            "\"element\" o con \"box\", non solo col nome). Rispondi di nuovo, SOLO con il JSON richiesto, " +
             "senza testo fuori: la mossa che hai annunciato va in \"action\" come oggetto, per esempio " +
             "{\"type\": \"tap\", \"element\": 12, \"label\": \"...\"} o {\"type\": \"open_app\", \"app\": \"Chrome\"}. " +
             "Se invece stai aspettando l'utente, metti \"action\": null e fai la domanda in \"say\"."
@@ -612,6 +690,10 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
                 v in setOf("home", "go_home", "press_home") -> ActType.HOME
                 v in setOf("open_app", "open", "launch", "apri", "launch_app", "start_app", "apri_app", "openapp") -> ActType.OPEN_APP
                 v in setOf("wait", "aspetta", "attendi", "sleep") -> ActType.WAIT
+                v in setOf(
+                    "draw", "stroke", "strokes", "trace", "drag", "draw_path", "drag_and_drop", "disegna",
+                    "traccia", "trascina", "paint", "sketch",
+                ) -> ActType.DRAW
                 else -> null
             }
         }
@@ -626,6 +708,27 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             if (clean.isEmpty()) return ""
             return clean.first() + clean.drop(1).joinToString("") { ". Poi l'utente ha aggiunto: «$it»" }
         }
+
+        /**
+         * Se una frase detta a compito in corso cambia l'obiettivo. Le domande
+         * («perché…?»), i sì e i «continua», e i rumori senza parole («13:15»)
+         * no: hanno la loro risposta in quel turno, ma non si accumulano.
+         */
+        fun addsToGoal(text: String): Boolean {
+            val t = text.trim().lowercase().trimEnd('.', '!', ' ')
+            if (t.count { it.isLetter() } < 3) return false
+            if (t.endsWith("?") || QUESTION_START.containsMatchIn(t)) return false
+            return t !in ACKS
+        }
+
+        private val QUESTION_START = Regex(
+            """^(perch[eé]|come|cosa|che cosa|quando|dove|chi|quale|quali|quanto|quanti|why|what|how|when|where|who|which)(?![\p{L}])""",
+        )
+        private val ACKS = setOf(
+            "sì", "si", "ok", "okay", "va bene", "continua", "vai", "procedi", "avanti", "certo", "esatto",
+            "perfetto", "bene", "giusto", "sì sì", "si si", "sì vai", "si vai", "sì continua", "si continua",
+            "vai avanti", "yes", "go", "go on", "continue", "sure", "fine",
+        )
 
         /** Una frase detta a compito in corso: corregge o completa, non ricomincia da zero. */
         fun refinement(text: String, goal: String) =
@@ -698,7 +801,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             Per fare prima: se dopo "action" le mosse seguenti sono certe senza guardare di nuovo
             lo schermo, mettile in "then" (al massimo 2), in ordine. Esempio: "action" tocca la
             barra di ricerca, "then": [{"type": "type", "text": "Mario Rossi", "submit": true}].
-            In "then" solo tap, type, scroll o back su cose già visibili adesso: mai open_app, mai
+            In "then" solo tap, type, scroll, back o draw su cose già visibili adesso: mai open_app, mai
             mosse delicate, mai mosse che dipendono da cosa apparirà dopo. Nel dubbio, "then": [].
             Mosse:
             - {"type": "tap", "element": 12, "label": "nome breve dell'elemento"} (oppure "box": [...] se non è nell'elenco)
@@ -711,6 +814,14 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             - {"type": "open_app", "app": "nome dell'app"}: apre un'app installata per nome
             - {"type": "app_drawer"}: torna alla home e apre l'elenco di tutte le app (il drawer)
             - {"type": "wait"} se la schermata sta ancora caricando
+            - {"type": "draw", "strokes": [[[x, y], [x, y], ...], ...]}: trascini il dito sullo
+              schermo, un tratto dopo l'altro; ogni tratto passa per i suoi punti, in millesimi
+              dello schermo come i box. Serve per disegnare (su una tela, a mano libera: un cerchio
+              è un tratto di 12-16 punti in giro), per trascinare un oggetto o un cursore (un tratto
+              di due punti, da dove sta a dove va) e per firmare. Fino a 16 tratti per mossa: per
+              un disegno ricco aggiungi altri "draw" in "then". Prima di disegnare scegli lo
+              strumento (pennello, matita) e resta dentro la tela, lontano dalle barre.
+              Puoi disegnare davvero: non dire mai che sai solo toccare.
             Regole delle mosse, da rispettare sempre:
             - Se in "say" annunci una mossa ("tocco Strumenti", "apro Effetti"), quella mossa DEVE
               essere in "action" in questo stesso turno. Mai annunciare senza agire: l'utente si

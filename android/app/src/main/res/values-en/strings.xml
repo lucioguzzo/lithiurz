@@ -539,4 +539,5 @@
     <string name="nexus_wake_high">High sensitivity: hears you from further away, more false alarms</string>
     <string name="nexus_wake_battery">Exclude GUZZOBOT from battery saving</string>
     <string name="nexus_wake_battery_why">Otherwise the phone may stop listening when it is in your pocket. After a reboot, open GUZZOBOT once to turn it back on.</string>
+    <string name="nexus_act_draw">Drawing</string>
 </resources>

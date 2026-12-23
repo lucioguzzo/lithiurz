@@ -186,7 +186,19 @@ class DeviceSpeaker(context: Context) {
     private val engine: TextToSpeech = TextToSpeech(context) { status ->
         ready = status == TextToSpeech.SUCCESS
         _ready.value = ready
-        if (ready) engine.setOnUtteranceProgressListener(listener)
+        if (ready) {
+            engine.setOnUtteranceProgressListener(listener)
+            // La voce esce come assistente, non come musica: così chi ascolta se c'è
+            // musica (NEXUS, per non interromperla) non la scambia per una canzone.
+            runCatching {
+                engine.setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+            }
+        }
     }
 
     /** Una frase è finita: se era l'ultima della coda, il turno è chiuso. */

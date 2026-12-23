@@ -39,12 +39,30 @@ class MusicWatch(
         }
     }
 
-    /** Vero se la musica suona adesso (la voce di NEXUS esclusa). */
+    private var mouthEndedAt = 0L
+    private var mouthWas = false
+
+    /**
+     * Vero se la musica suona adesso. La voce di NEXUS non conta, nemmeno
+     * nell'attimo dopo che ha finito di parlare (il suono si spegne un po'
+     * dopo), e conta solo un player di musica, video o giochi: la voce di
+     * NEXUS esce come assistente, i suoni di sistema come notifiche.
+     */
     fun playing(): Boolean {
-        if (ignore()) return false
-        val active = audio?.isMusicActive == true
-        if (active) lastPlayingAt = SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis()
+        val mouth = ignore()
+        if (mouthWas && !mouth) mouthEndedAt = now
+        mouthWas = mouth
+        if (mouth || now - mouthEndedAt < MOUTH_TAIL_MS) return false
+        val active = audio?.isMusicActive == true && mediaPlayer()
+        if (active) lastPlayingAt = now
         return active
+    }
+
+    private fun mediaPlayer(): Boolean {
+        val configs = runCatching { audio?.activePlaybackConfigurations }.getOrNull() ?: return true
+        if (configs.isEmpty()) return true
+        return configs.any { it.audioAttributes.usage in MEDIA_USAGES }
     }
 
     /**
@@ -68,5 +86,11 @@ class MusicWatch(
     private companion object {
         const val GRACE_MS = 3_000L
         const val QUIET_MS = 3_000L
+        const val MOUTH_TAIL_MS = 1_500L
+        val MEDIA_USAGES = setOf(
+            android.media.AudioAttributes.USAGE_MEDIA,
+            android.media.AudioAttributes.USAGE_GAME,
+            android.media.AudioAttributes.USAGE_UNKNOWN,
+        )
     }
 }

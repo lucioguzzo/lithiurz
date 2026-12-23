@@ -450,7 +450,9 @@ class ScreenGuideService : Service() {
                     syncEar()
                     NexusLog.add("microfono", "la musica è finita: ascolto di nuovo")
                     overlay?.update { it.copy(ear = true, note = if (it.note == hint) "" else it.note) }
-                    reopenEar()
+                    // La musica è finita adesso: si riapre senza riguardare quella di prima,
+                    // che altrimenti rimetterebbe subito in pausa (e così all'infinito).
+                    reopenEar(afterMusic = true)
                 }
             }
         }
@@ -461,7 +463,7 @@ class ScreenGuideService : Service() {
      * sente «stop», «sì» o un'aggiunta anche mentre guarda e agisce. Se per due
      * minuti non c'è niente da fare né da sentire, si mette in pausa.
      */
-    private fun reopenEar(wait: Long = EAR_GAP_MS) {
+    private fun reopenEar(wait: Long = EAR_GAP_MS, afterMusic: Boolean = false) {
         earJob?.cancel()
         if (!conversing) return
         earJob = scope.launch {
@@ -469,7 +471,7 @@ class ScreenGuideService : Service() {
             if (!conversing || overlay == null || mouthBusy || musicHold) return@launch
             // La musica suonava mentre il microfono era aperto (e magari è in pausa
             // proprio per colpa sua): riaprirlo la fermerebbe di nuovo.
-            if (music.playedSince(earOpenedAt)) {
+            if (if (afterMusic) music.playing() else music.playedSince(earOpenedAt)) {
                 holdForMusic()
                 return@launch
             }
@@ -671,11 +673,14 @@ class ScreenGuideService : Service() {
             turn?.isActive == true || pendingAction != null || (recent && last?.done == false)
             )
         if (!midTask) return ask(text, typed = typed)
-        goalParts += text.trim()
-        // La prima richiesta resta sempre; delle aggiunte contano le ultime.
-        while (goalParts.size > 1 + MAX_ADDITIONS) goalParts.removeAt(1)
-        goal = ScreenGuide.goalOf(goalParts)
-        NexusLog.add("obiettivo", goal)
+        // Le domande e i «sì» hanno risposta in questo turno, ma non cambiano l'obiettivo.
+        if (ScreenGuide.addsToGoal(text)) {
+            goalParts += text.trim()
+            // La prima richiesta resta sempre; delle aggiunte contano le ultime.
+            while (goalParts.size > 1 + MAX_ADDITIONS) goalParts.removeAt(1)
+            goal = ScreenGuide.goalOf(goalParts)
+            NexusLog.add("obiettivo", goal)
+        }
         ask(text, typed = typed, refine = true)
     }
 
@@ -1151,6 +1156,10 @@ class ScreenGuideService : Service() {
                     delay(WAIT_MS)
                     null
                 }
+                ActType.DRAW -> {
+                    val strokes = action.strokes.map { stroke -> stroke.map { it.x * w to it.y * h } }
+                    if (hands.draw(strokes)) null else getString(R.string.nexus_act_failed)
+                }
             }
         } finally {
             overlay?.passThrough(false)
@@ -1242,6 +1251,7 @@ class ScreenGuideService : Service() {
         ActType.OPEN_APP -> getString(R.string.nexus_act_open, action.app)
         ActType.APP_DRAWER -> getString(R.string.nexus_act_drawer)
         ActType.WAIT -> getString(R.string.nexus_act_wait)
+        ActType.DRAW -> getString(R.string.nexus_act_draw)
     }
 
     /** Il motivo di un errore detto come lo direbbe una persona, non come lo scrive Java. */

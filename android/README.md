@@ -7,6 +7,25 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.7.1 — NEXUS disegna, e non si blocca più sulla musica
+
+- **Il microfono non resta più in pausa per sempre.** Quando la musica finiva,
+  NEXUS ricontrollava un momento vecchio e si rimetteva subito in pausa, in un
+  ciclo senza fine. Ora riapre davvero. In più la sua voce esce come
+  «assistente» e non come musica, e nel secondo e mezzo dopo che ha parlato
+  non viene contata: non si scambia più per una canzone.
+- **Nuova mossa «draw»: trascinare il dito.** NEXUS può disegnare su una tela
+  (tratti a mano libera in millesimi dello schermo, fino a 16 per mossa e altri
+  in «then»), spostare oggetti e cursori, firmare. Non dice più «so solo
+  toccare».
+- **L'obiettivo non si riempie di frasi.** Domande («perché…?»), sì e
+  «continua», e rumori senza parole («13:15») ricevono risposta, ma non si
+  aggiungono più all'obiettivo e non scacciano le richieste vere.
+- **Risposta vuota del modello:** si riprova una volta con quattro volte lo
+  spazio (i modelli che ragionano lo finiscono pensando).
+- **Un tocco annunciato senza dove toccare** («Scelgo la tela 1:1») ora si
+  fa richiedere al modello, invece di restare fermo.
+
 ## Novità della 7.7 — Chiamare NEXUS con la voce
 
 - **«Ok Google, apri NEXUS».** Tra le app c'è l'icona **NEXUS**, che accende

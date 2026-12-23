@@ -541,4 +541,5 @@
     <string name="nexus_wake_high">Sensibilità alta: lo senti anche da lontano, più falsi allarmi</string>
     <string name="nexus_wake_battery">Escludi GUZZOBOT dal risparmio energetico</string>
     <string name="nexus_wake_battery_why">Altrimenti il telefono può chiudere l\'ascolto quando è in tasca. Dopo un riavvio, apri GUZZOBOT una volta per riaccenderlo.</string>
+    <string name="nexus_act_draw">Disegno</string>
 </resources>
