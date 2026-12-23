@@ -112,7 +112,17 @@ class ChatApi(private val json: Json) {
                                 val charge = runCatching { recorder.record(baseUrl, model, usage, tag) }.getOrNull()
                                 if (charge != null) send(StreamEvent.Usage(charge))
                             }
-                            return@use false
+                            if (outcome.answered) return@use false
+                            // Risposta vuota. Con gli strumenti succede (Gemini, quando la chiamata
+                            // gli esce malformata): si riprova una volta senza. Altrimenti si dice
+                            // perché, invece di lasciare la chat muta.
+                            val filtered = ApiErrors.blockedReason(outcome.finishReason)
+                            if (currentTools != null && !filtered && !ApiErrors.outOfTokens(outcome.finishReason)) {
+                                send(StreamEvent.ToolsDropped)
+                                currentTools = null
+                                return@use true
+                            }
+                            throw ApiException(ApiErrors.emptyReply(model, outcome.finishReason, outcome.unreadable))
                         }
                         val body = response.body?.string()
                         when {
@@ -162,7 +172,15 @@ class ChatApi(private val json: Json) {
      * Sta in una funzione a parte perché si usa due volte: al primo tentativo
      * e, quando il modello rifiuta gli strumenti, a quello senza.
      */
-    private class Outcome(val usage: Usage?, val completionChars: Int)
+    private class Outcome(
+        val usage: Usage?,
+        val completionChars: Int,
+        /** Testo o chiamate a strumenti: senza nessuno dei due la risposta è vuota. */
+        val answered: Boolean = true,
+        val finishReason: String? = null,
+        /** Le prime righe che non si sono potute leggere, per spiegare una risposta vuota. */
+        val unreadable: String = "",
+    )
 
     private suspend fun stream(
         response: okhttp3.Response,
@@ -174,6 +192,9 @@ class ChatApi(private val json: Json) {
                 val pendingTools = linkedMapOf<Int, PartialToolCall>()
                 var usage: Usage? = null
                 var produced = 0
+                var texted = false
+                var finish: String? = null
+                val unreadable = StringBuilder()
                 while (!source.exhausted()) {
                     val line = source.readUtf8Line() ?: break
                     val data = when {
@@ -181,11 +202,18 @@ class ChatApi(private val json: Json) {
                         line.isBlank() -> continue
                         // Alcuni gateway rispondono in JSON semplice su errore.
                         line.startsWith("{") -> line
-                        else -> continue
+                        else -> {
+                            if (unreadable.length < 400) unreadable.append(line.trim()).append(' ')
+                            continue
+                        }
                     }
                     if (data.isEmpty() || data == "[DONE]") continue
                     val chunk = runCatching { json.decodeFromString<ChatChunk>(data) }.getOrNull()
-                        ?: continue
+                    if (chunk == null) {
+                        if (unreadable.length < 400) unreadable.append(data.take(200)).append(' ')
+                        continue
+                    }
+                    chunk.choices.firstOrNull()?.finishReason?.let { finish = it }
                     chunk.error?.let { throw ApiException(it.message ?: "Errore del provider") }
                     // Il conto arriva in un frammento suo, di solito senza scelte.
                     chunk.usage?.let { usage = it.toUsage() }
@@ -197,6 +225,7 @@ class ChatApi(private val json: Json) {
                     }
                     delta.content?.takeIf { it.isNotEmpty() }?.let {
                         produced += it.length
+                        if (it.isNotBlank()) texted = true
                         scope.send(StreamEvent.Content(it))
                     }
                     (delta.reasoningContent ?: delta.reasoning)?.let { produced += it.length }
@@ -217,7 +246,13 @@ class ChatApi(private val json: Json) {
                     .filter { it.name.isNotBlank() }
                     .map { StreamEventToolCall(it) }
                 if (requested.isNotEmpty()) scope.send(StreamEvent.ToolRequests(requested))
-                return Outcome(usage, produced)
+                return Outcome(
+                    usage,
+                    produced,
+                    answered = texted || requested.isNotEmpty(),
+                    finishReason = finish,
+                    unreadable = unreadable.toString().trim(),
+                )
     }
 
     /** I caratteri di testo di una conversazione, immagini escluse: per stimare i token. */
@@ -562,6 +597,8 @@ class ChatApi(private val json: Json) {
     private fun errorMessage(code: Int, body: String?): String {
         val parsed = body?.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching { json.decodeFromString<ErrorEnvelope>(raw) }.getOrNull()
+                // Google risponde con l'errore dentro un elenco: [{"error": {...}}].
+                ?: runCatching { json.decodeFromString<List<ErrorEnvelope>>(raw.trim()).firstOrNull() }.getOrNull()
         }
         val detail = parsed?.error?.message ?: parsed?.message ?: parsed?.detail
             ?: body?.take(200)?.takeIf { it.isNotBlank() }

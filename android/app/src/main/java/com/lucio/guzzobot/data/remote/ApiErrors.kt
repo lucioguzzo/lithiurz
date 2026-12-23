@@ -93,4 +93,37 @@ object ApiErrors {
         val text = message?.lowercase() ?: return false
         return text.contains("stream_options") || text.contains("include_usage")
     }
+
+    /** Il motivo di fine dice che il provider ha bloccato la risposta coi suoi filtri. */
+    fun blockedReason(finish: String?): Boolean {
+        val f = finish?.lowercase() ?: return false
+        return listOf("content_filter", "safety", "prohibited", "blocklist", "recitation", "spii", "image_safety")
+            .any { f.contains(it) }
+    }
+
+    /** Il modello ha finito i token (spesso tutti nel ragionamento) prima di scrivere. */
+    fun outOfTokens(finish: String?): Boolean {
+        val f = finish?.lowercase() ?: return false
+        return f == "length" || f.contains("max_tokens") || f.contains("max_output")
+    }
+
+    /**
+     * Il messaggio per una risposta arrivata senza una parola: meglio dire
+     * perché che lasciare la chat muta.
+     */
+    fun emptyReply(model: String, finish: String?, unreadable: String = ""): String = buildString {
+        append(
+            when {
+                blockedReason(finish) -> "$model ha bloccato la risposta con i suoi filtri di sicurezza. " +
+                    "Prova a riformulare la domanda."
+                outOfTokens(finish) -> "$model ha finito lo spazio prima di scrivere la risposta (spesso lo " +
+                    "consuma tutto ragionando). Alza «Token massimi in risposta» nelle impostazioni, " +
+                    "o lascia il campo vuoto (automatico)."
+                else -> "$model ha risposto senza scrivere niente. Riprova, oppure scegli un altro modello " +
+                    "dal selettore."
+            },
+        )
+        if (!finish.isNullOrBlank()) append(" (motivo: ").append(finish).append(')')
+        if (unreadable.isNotBlank()) append("\n\nIl servizio ha mandato: «").append(unreadable.take(300)).append('»')
+    }
 }

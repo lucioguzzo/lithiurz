@@ -7,6 +7,21 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.5.3 — Gemini non resta più muto
+
+- **Niente più chat muta.** Quando un modello risponde «OK» ma senza una
+  parola, GUZZOBOT prima scartava la risposta in silenzio. Ora dice perché:
+  filtri di sicurezza, token finiti nel ragionamento («Token massimi in
+  risposta» troppo basso) o risposta vuota. E suggerisce cosa fare.
+- **Gemini e gli strumenti.** Quando una chiamata a strumento (ricerca web,
+  file…) gli esce malformata, Gemini chiude la risposta vuota. Ora GUZZOBOT
+  riprova da solo una volta senza strumenti, e la risposta arriva.
+- **Gli errori di Google si leggono.** Google manda gli errori in un formato
+  diverso dagli altri (un elenco, con il codice numerico) e prima apparivano
+  come JSON grezzo. Ora si vede solo il messaggio, per esempio «Please pass a
+  valid API key». La stessa correzione vale per gli altri servizi che usano un
+  codice numerico.
+
 ## Novità della 7.5.2 — «Apri il telefono», il drawer, Google Earth
 
 - **Le app di sistema si trovano con qualunque nome.** «Telefono» su molti

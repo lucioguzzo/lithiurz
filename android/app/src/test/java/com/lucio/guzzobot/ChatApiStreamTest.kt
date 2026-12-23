@@ -169,4 +169,65 @@ class ChatApiStreamTest {
         assertTrue(job.isCancelled)
         assertTrue("ha aspettato il server", System.currentTimeMillis() - started < 5_000)
     }
+
+    private suspend fun collectWithTools(): List<StreamEvent> = api.streamChat(
+        baseUrl = server.url("/v1").toString(),
+        apiKey = "k",
+        model = "gemini-x",
+        messages = listOf(ApiMessage("user", Content.text("ciao"))),
+        temperature = null,
+        maxTokens = null,
+        tools = kotlinx.serialization.json.buildJsonArray {
+            add(kotlinx.serialization.json.buildJsonObject { put("type", kotlinx.serialization.json.JsonPrimitive("function")) })
+        },
+    ).toList()
+
+    @Test
+    fun `una risposta vuota con gli strumenti si riprova senza`() = runTest {
+        // Gemini, con una chiamata a strumento malformata, chiude il flusso senza una parola.
+        server.enqueue(sse("""{"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop"}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"Ciao!"}}]}"""))
+        val events = collectWithTools()
+        assertTrue(events.any { it is StreamEvent.ToolsDropped })
+        assertEquals("Ciao!", events.filterIsInstance<StreamEvent.Content>().joinToString("") { it.text })
+        server.takeRequest()
+        val second = server.takeRequest().body.readUtf8()
+        assertTrue("il secondo tentativo non deve avere strumenti", !second.contains("\"tools\""))
+    }
+
+    @Test
+    fun `una risposta vuota senza strumenti dice perché invece di tacere`() = runTest {
+        server.enqueue(sse("""{"choices":[{"delta":{"content":""},"finish_reason":"length"}]}"""))
+        val error = runCatching { collect() }.exceptionOrNull()
+        assertTrue(error is com.lucio.guzzobot.data.remote.ApiException)
+        assertTrue(error!!.message!!, error.message!!.contains("Token massimi"))
+    }
+
+    @Test
+    fun `una risposta bloccata dai filtri non si riprova e lo dice`() = runTest {
+        server.enqueue(sse("""{"choices":[{"delta":{},"finish_reason":"content_filter"}]}"""))
+        val error = runCatching { collectWithTools() }.exceptionOrNull()
+        assertTrue(error!!.message!!, error.message!!.contains("filtri"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `l'errore di Google dentro un elenco si legge`() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(400).setBody(
+                """[{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}]""",
+            ),
+        )
+        val error = runCatching { collect() }.exceptionOrNull()
+        assertTrue(error!!.message!!, error.message!!.contains("Please pass a valid API key"))
+        assertTrue(error.message!!, !error.message!!.contains("[{"))
+    }
+
+    @Test
+    fun `un errore di Gemini dentro il flusso, col codice numerico, si mostra`() = runTest {
+        // Prima il codice numerico faceva scartare il frammento: la chat restava muta.
+        server.enqueue(sse("""{"error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}"""))
+        val error = runCatching { collect() }.exceptionOrNull()
+        assertTrue(error?.message.orEmpty(), error?.message.orEmpty().contains("Resource has been exhausted"))
+    }
 }

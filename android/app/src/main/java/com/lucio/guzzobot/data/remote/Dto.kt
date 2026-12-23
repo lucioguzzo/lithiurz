@@ -143,7 +143,8 @@ data class ChunkDelta(
 data class ApiError(
     val message: String? = null,
     val type: String? = null,
-    val code: String? = null,
+    // Testo per OpenAI («invalid_api_key»), numero per Google (400): si accettano entrambi.
+    val code: kotlinx.serialization.json.JsonElement? = null,
 )
 
 @Serializable
