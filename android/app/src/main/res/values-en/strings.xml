@@ -518,4 +518,5 @@
     <string name="guide_model_fast">fast</string>
     <string name="guide_model_slow">slow: reasons at every step</string>
     <string name="guide_model_speed_hint">NEXUS works best with a fast model that sees images (flash, mini, lite): it answers at every step.</string>
+    <string name="nexus_music_hold">Music is playing: I stop listening so I don\'t interrupt it. Tap the G to talk to me.</string>
 </resources>

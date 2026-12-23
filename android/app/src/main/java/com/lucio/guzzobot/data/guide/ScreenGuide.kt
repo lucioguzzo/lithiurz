@@ -728,6 +728,8 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             - Per aprire un'app usa subito open_app con il suo nome, anche se non la vedi sullo
               schermo: non cercarla nella home, nelle cartelle o nel drawer. Solo se open_app non la
               trova usa app_drawer e cercala lì; se non c'è, dillo all'utente.
+            - Quando fai partire musica, un brano o un video, appena la riproduzione è avviata hai
+              finito: "done": true, senza altre mosse né controlli, per non disturbare l'ascolto.
             - L'utente può parlarti mentre lavori: le sue nuove frasi correggono o completano
               l'obiettivo e valgono più del piano che avevi.
             Per tap e long_press metti anche un segno "circle" sullo stesso elemento.

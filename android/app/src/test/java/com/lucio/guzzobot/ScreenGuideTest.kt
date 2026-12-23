@@ -545,4 +545,9 @@ class ScreenGuideTest {
         assertTrue(prompt.contains("\"then\""))
         assertTrue(prompt.contains("non legge \"say\""))
     }
+
+    @Test
+    fun `a musica avviata il compito e finito`() {
+        assertTrue(ScreenGuide.system(NexusMode.AUTO).contains("riproduzione è avviata"))
+    }
 }

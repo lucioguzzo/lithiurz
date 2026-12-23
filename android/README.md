@@ -7,6 +7,22 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.6.1 — NEXUS non interrompe la musica
+
+- Il riconoscimento vocale di Android, ogni volta che apre il microfono,
+  mette in pausa il player: con l'ascolto continuo la musica si fermava e
+  ripartiva di continuo (succedeva con Suno). Ora, finché c'è musica, NEXUS
+  non riapre il microfono da solo. Lo riapre quando la musica finisce.
+- Se la musica parte mentre il microfono è aperto (NEXUS ha appena premuto
+  play), il microfono si chiude subito, invece di contendersi l'audio col
+  player.
+- Per parlargli mentre suona basta toccare la G: la musica si ferma solo per
+  la tua frase, poi riparte e NEXUS torna in attesa.
+- Così NEXUS non scambia più le parole di una canzone per una tua richiesta.
+- Quando fa partire musica o un video, NEXUS considera il compito finito
+  appena la riproduzione è avviata: niente controlli in più che disturbano
+  l'ascolto.
+
 ## Novità della 7.6 — NEXUS veloce
 
 - **Lavora in silenzio.** Mentre NEXUS esegue un compito il pop-up resta

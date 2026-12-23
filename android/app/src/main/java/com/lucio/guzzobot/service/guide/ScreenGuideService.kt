@@ -84,6 +84,13 @@ class ScreenGuideService : Service() {
     private lateinit var listener: DeviceListener
     private lateinit var speaker: DeviceSpeaker
     private lateinit var guide: ScreenGuide
+    private lateinit var music: MusicWatch
+
+    /** C'è musica: il microfono non si riapre da solo per non interromperla. */
+    private var musicHold = false
+
+    /** Quando si è aperto il microfono l'ultima volta: la musica vista da lì in poi conta. */
+    private var earOpenedAt = 0L
 
     private var turn: Job? = null
     private var followUp: Job? = null
@@ -151,6 +158,7 @@ class ScreenGuideService : Service() {
         guide = ScreenGuide(container.chatApi, container.json)
         listener = DeviceListener(this)
         speaker = DeviceSpeaker(this)
+        music = MusicWatch(this, ignore = { mouthBusy }, onStart = ::musicStarted).also { it.start() }
         scope.launch {
             listener.partial.collect { text ->
                 if (conversing) {
@@ -357,6 +365,8 @@ class ScreenGuideService : Service() {
             return
         }
         conversing = settings.nexusListen
+        // Toccare la G vuol dire «voglio parlarti»: la musica si ferma per quella frase.
+        musicHold = false
         calledUntil = SystemClock.uptimeMillis() + CALLED_MS
         earFailures = 0
         lastVoiceAt = SystemClock.uptimeMillis()
@@ -372,7 +382,54 @@ class ScreenGuideService : Service() {
                 hearing = "",
             )
         }
+        openEar()
+    }
+
+    private fun openEar() {
+        // Si guarda prima di aprire: un attimo dopo il microfono avrà già messo in pausa il player.
+        music.playing()
+        earOpenedAt = SystemClock.uptimeMillis()
         listener.start(settings.voiceLanguage.takeIf { it.isNotBlank() })
+    }
+
+    /**
+     * La musica è partita (NEXUS ha appena premuto play, o l'utente) mentre il
+     * microfono era aperto: lo si chiude subito, invece di lottare col player.
+     */
+    private fun musicStarted() {
+        if (!conversing || musicHold || mouthBusy) return
+        // Subito dopo un tocco della G l'utente sta parlando: la sua frase vale di più.
+        if (SystemClock.uptimeMillis() < calledUntil && overlay?.ui?.value?.status == GuideStatus.LISTENING) return
+        holdForMusic()
+    }
+
+    /** Il microfono resta chiuso finché la musica suona; poi si riapre da solo. */
+    private fun holdForMusic() {
+        musicHold = true
+        earJob?.cancel()
+        listener.stop()
+        NexusLog.add("microfono", "in pausa: c'è musica, non la interrompo")
+        val hint = getString(R.string.nexus_music_hold)
+        overlay?.update {
+            it.copy(
+                ear = false,
+                hearing = "",
+                status = if (it.status == GuideStatus.LISTENING) GuideStatus.IDLE else it.status,
+                caption = it.caption.ifBlank { hint },
+                note = hint,
+            )
+        }
+        earJob = scope.launch {
+            while (conversing && musicHold) {
+                delay(MUSIC_POLL_MS)
+                if (music.stopped()) {
+                    musicHold = false
+                    NexusLog.add("microfono", "la musica è finita: ascolto di nuovo")
+                    overlay?.update { it.copy(ear = true, note = if (it.note == hint) "" else it.note) }
+                    reopenEar()
+                }
+            }
+        }
     }
 
     /**
@@ -385,19 +442,26 @@ class ScreenGuideService : Service() {
         if (!conversing) return
         earJob = scope.launch {
             delay(wait)
-            if (!conversing || overlay == null || mouthBusy) return@launch
+            if (!conversing || overlay == null || mouthBusy || musicHold) return@launch
+            // La musica suonava mentre il microfono era aperto (e magari è in pausa
+            // proprio per colpa sua): riaprirlo la fermerebbe di nuovo.
+            if (music.playedSince(earOpenedAt)) {
+                holdForMusic()
+                return@launch
+            }
             val idle = turn?.isActive != true && pendingAction == null
             if (idle && SystemClock.uptimeMillis() - lastVoiceAt > EAR_IDLE_MS) {
                 mute(getString(R.string.nexus_ear_paused))
                 return@launch
             }
-            listener.start(settings.voiceLanguage.takeIf { it.isNotBlank() })
+            openEar()
         }
     }
 
     /** Spegne l'ascolto continuo; la G lo riaccende. */
     private fun mute(message: String? = null) {
         conversing = false
+        musicHold = false
         earJob?.cancel()
         listener.stop()
         overlay?.update {
@@ -1268,6 +1332,7 @@ class ScreenGuideService : Service() {
         followUp?.cancel()
         conversing = false
         earJob?.cancel()
+        runCatching { music.stop() }
         runCatching { listener.stop() }
         runCatching { speaker.shutdown() }
         overlay?.remove()
@@ -1311,6 +1376,7 @@ class ScreenGuideService : Service() {
         private const val DRAWER_FROM = 0.86f
         private const val DRAWER_TO = 0.30f
         private const val ANSWER_MS = 60_000L
+        private const val MUSIC_POLL_MS = 1_500L
         private const val FAST_CAPTURE_MS = 120L
         private const val NORMAL_PREVIEW_MS = 200L
         private const val FAST_SETTLE_MIN_MS = 200L
