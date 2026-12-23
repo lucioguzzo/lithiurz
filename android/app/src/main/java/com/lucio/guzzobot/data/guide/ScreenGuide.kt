@@ -133,7 +133,7 @@ object Sensitive {
 }
 
 /** Le mosse che NEXUS sa fare sullo schermo, una per turno. */
-enum class ActType { TAP, LONG_PRESS, TYPE, SCROLL, BACK, HOME, OPEN_APP, WAIT }
+enum class ActType { TAP, LONG_PRESS, TYPE, SCROLL, BACK, HOME, OPEN_APP, APP_DRAWER, WAIT }
 
 /**
  * Una mossa proposta dal modello. Il bersaglio è in frazioni dello schermo,
@@ -407,6 +407,8 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         val direction = str("direction").lowercase().takeIf { it in DIRECTIONS }
             ?: DIRECTIONS.firstOrNull { verb.lowercase().endsWith(it) }
             ?: DIRECTION_WORDS.entries.firstOrNull { str("direction").lowercase().startsWith(it.key) }?.value
+        // «swipe up» è il dito che sale, cioè il contenuto che scende: l'opposto di «scroll up».
+        val content = if (verb.trim().lowercase().startsWith("swipe")) direction?.let { OPPOSITE[it] } else direction
         return when (type) {
             ActType.TAP, ActType.LONG_PRESS -> target?.let { GuideAction(type, it, label = shownLabel, element = element?.id) }
             ActType.TYPE -> text.takeIf { it.isNotBlank() }?.let {
@@ -423,7 +425,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             ActType.SCROLL -> GuideAction(
                 type,
                 target,
-                direction = direction ?: "down",
+                direction = content ?: "down",
             )
             ActType.OPEN_APP -> APP_KEYS.map(::str).firstOrNull { it.isNotEmpty() }.orEmpty().ifBlank { label }
                 .takeIf { it.isNotBlank() }?.let {
@@ -512,6 +514,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         private const val MAX_TOKENS = 2048
         private const val MAX_TYPED = 500
         private val DIRECTIONS = setOf("up", "down", "left", "right")
+        private val OPPOSITE = mapOf("up" to "down", "down" to "up", "left" to "right", "right" to "left")
         private val DIRECTION_WORDS = mapOf("giu" to "down", "giù" to "down", "basso" to "down", "su" to "up", "alto" to "up", "sinistra" to "left", "destra" to "right")
         private val ACTION_KEYS = listOf("action", "actions", "next_action", "move", "mossa", "azione")
         private val TYPE_KEYS = listOf("type", "action", "name", "kind", "op", "tipo")
@@ -540,6 +543,10 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
                 v in setOf("tap", "click", "press", "tocca", "premi", "clicca", "select", "seleziona", "tap_element", "click_element", "touch") -> ActType.TAP
                 v in setOf("long_press", "longpress", "hold", "long_tap", "tieni_premuto") -> ActType.LONG_PRESS
                 v in setOf("type", "write", "input", "text", "scrivi", "type_text", "input_text", "enter_text", "fill") -> ActType.TYPE
+                v in setOf(
+                    "app_drawer", "drawer", "open_drawer", "open_app_drawer", "all_apps", "show_all_apps", "app_list",
+                    "apps", "apri_drawer", "tutte_le_app",
+                ) -> ActType.APP_DRAWER
                 v.startsWith("scroll") || v.startsWith("swipe") || v.startsWith("scorri") -> ActType.SCROLL
                 v in setOf("back", "indietro", "go_back", "press_back", "torna_indietro") -> ActType.BACK
                 v in setOf("home", "go_home", "press_home") -> ActType.HOME
@@ -568,6 +575,18 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
                 "se ti manca ancora un dato, chiedilo con \"action\": null."
 
         /** Il messaggio con cui NEXUS, dopo una mossa, guarda di nuovo e decide la prossima. */
+        /** Lo screenshot è quasi nero ma ci sono elementi: quasi sempre un video protetto. */
+        const val DARK_NOTE = "\n\n(Lo screenshot è quasi tutto nero: è un video con protezione anti-copia, " +
+            "che negli screenshot esce nero anche quando si sta vedendo. Non è un'app bloccata e non vuol dire che " +
+            "il video non parte: basati sull'elenco degli elementi.)"
+
+        /** open_app non ha trovato l'app: si continua, ma per un'altra strada. */
+        fun missingApp(app: String, goal: String) =
+            "open_app non ha trovato \"$app\" tra le app installate con quel nome. Lo screenshot " +
+                "allegato è lo schermo adesso. Obiettivo dell'utente: $goal. Usa app_drawer e cerca " +
+                "l'app nell'elenco (anche con un nome simile); se non c'è, dillo all'utente con " +
+                "\"action\": null. Non cercarla nelle cartelle della home."
+
         fun continuation(done: GuideAction, goal: String) =
             "Ho eseguito: ${done.summary()}. Lo screenshot allegato è lo schermo adesso. " +
                 "Obiettivo dell'utente: $goal. Qual è la prossima mossa? Mettila in \"action\". " +
@@ -580,6 +599,9 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             quello che ti chiede, nell'app che ha davanti.
 
             Regole:
+            - I video di Prime Video, Netflix, Disney+ e simili negli screenshot escono neri per la
+              protezione anti-copia, anche mentre si vedono. Una zona nera non vuol dire che il video
+              non parte o che l'app è bloccata: giudica dai comandi e dagli elementi intorno.
             - Rispondi per iscritto in un pop-up piccolo: in "say" al massimo due frasi brevi,
               dirette, senza elenchi, markdown o emoji. Nella lingua dell'utente.
             - Un passo alla volta.
@@ -611,9 +633,12 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             - {"type": "tap", "element": 12, "label": "nome breve dell'elemento"} (oppure "box": [...] se non è nell'elenco)
             - {"type": "long_press", "element": 12, "label": "..."}
             - {"type": "type", "text": "testo da scrivere", "element": campo (se non è già attivo), "submit": true se poi va inviato o cercato}
-            - {"type": "scroll", "direction": "down|up|left|right"} (verso dove vuoi vedere altro contenuto)
+            - {"type": "scroll", "direction": "down|up|left|right"}: "direction" è dove vuoi vedere
+              altro contenuto ("down" mostra quello più in basso). Si fa a metà schermo: non apre
+              l'elenco delle app né la tendina delle notifiche.
             - {"type": "back"} · {"type": "home"}
-            - {"type": "open_app", "app": "nome dell'app come appare sul telefono"}
+            - {"type": "open_app", "app": "nome dell'app"}: apre un'app installata per nome
+            - {"type": "app_drawer"}: torna alla home e apre l'elenco di tutte le app (il drawer)
             - {"type": "wait"} se la schermata sta ancora caricando
             Regole delle mosse, da rispettare sempre:
             - Se in "say" annunci una mossa ("tocco Strumenti", "apro Effetti"), quella mossa DEVE
@@ -629,6 +654,9 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
               cosa scrivere), chiedila in "say" con "action": null e "done": false, poi fermati: ti
               risponde a voce e riprendi da lì. Se nel frattempo ha toccato lui lo schermo (per
               esempio ha aperto una foto), guarda lo screenshot e continua da lì.
+            - Per aprire un'app usa subito open_app con il suo nome, anche se non la vedi sullo
+              schermo: non cercarla nella home, nelle cartelle o nel drawer. Solo se open_app non la
+              trova usa app_drawer e cercala lì; se non c'è, dillo all'utente.
             - L'utente può parlarti mentre lavori: le sue nuove frasi correggono o completano
               l'obiettivo e valgono più del piano che avevi.
             Per tap e long_press metti anche un segno "circle" sullo stesso elemento.

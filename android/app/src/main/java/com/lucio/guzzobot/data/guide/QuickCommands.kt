@@ -3,7 +3,7 @@ package com.lucio.guzzobot.data.guide
 import java.text.Normalizer
 
 /** I comandi che NEXUS esegue subito, senza chiedere al modello: istantanei e gratis. */
-enum class Quick { STOP, CLOSE, MUTE, HOME, BACK, SCROLL_DOWN, SCROLL_UP }
+enum class Quick { STOP, CLOSE, MUTE, HOME, BACK, SCROLL_DOWN, SCROLL_UP, APPS }
 
 /**
  * Riconosce i comandi al volo solo quando sono tutta la frase: «torna
@@ -24,6 +24,12 @@ object QuickCommands {
             .forEach { put(it, Quick.HOME) }
         listOf("indietro", "torna indietro", "vai indietro", "back", "go back")
             .forEach { put(it, Quick.BACK) }
+        listOf(
+            "drawer", "app drawer", "apri drawer", "apri il drawer", "apri app drawer", "apri l app drawer",
+            "apri il drawer delle app", "cassetto delle app", "apri il cassetto delle app", "tutte le app",
+            "mostra tutte le app", "apri tutte le app", "elenco delle app", "apri l elenco delle app",
+            "open app drawer", "all apps", "show all apps",
+        ).forEach { put(it, Quick.APPS) }
         listOf(
             "scorri giu", "scorri in giu", "scorri verso il basso", "giu", "scendi", "vai giu", "scroll down", "scroll",
             "scorri", "scrolla", "scrolla giu", "scrolla in giu", "scrolla verso il basso", "scorri le app",
@@ -63,10 +69,32 @@ object QuickCommands {
 
     fun isNo(text: String): Boolean = normalize(text).let { it in no || strip(it) in no }
 
-    private fun normalize(text: String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
+    internal fun normalize(text: String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
         .replace(Regex("""\p{M}+"""), "")
         .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
         .trim()
+
+    private val openVerbs = listOf("apri", "aprimi", "avvia", "lancia", "open", "launch")
+    private val articles = listOf(
+        "l applicazione ", "l app ", "applicazione ", "app ", "il ", "lo ", "la ", "l ", "i ", "gli ", "le ", "the ",
+    )
+
+    /**
+     * «Apri il telefono», «avvia WhatsApp»: se la frase è solo questo, restituisce
+     * il nome dell'app («telefono», «whatsapp»), che NEXUS apre da solo, senza
+     * modello e anche offline. «Apri WhatsApp e scrivi a…» è una richiesta: null.
+     */
+    fun openTarget(text: String): String? {
+        val t = strip(normalize(text))
+        val verb = openVerbs.firstOrNull { t.startsWith("$it ") } ?: return null
+        var rest = t.removePrefix(verb).trim() + " "
+        repeat(2) { articles.forEach { a -> if (rest.startsWith(a)) rest = rest.removePrefix(a) } }
+        rest = rest.trim()
+        val words = rest.split(' ')
+        if (rest.isEmpty() || words.size > 3) return null
+        if (words.any { it in setOf("e", "poi", "per", "con", "su", "in", "nella", "nel", "della", "del", "and", "then") }) return null
+        return rest
+    }
 
     private fun strip(text: String): String {
         var t = text
@@ -134,4 +162,27 @@ object WakeWord {
         .replace(Regex("""\p{M}+"""), "")
         .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
         .trim()
+}
+
+/** Le app di sistema che ogni telefono chiama a modo suo: «Telefono» può chiamarsi «Chiamate» o «Contatti». */
+enum class SystemApp { PHONE, MESSAGES, CAMERA, SETTINGS, CONTACTS, GALLERY, CALENDAR, BROWSER, EMAIL, CALCULATOR, MAPS, MUSIC }
+
+object AppAliases {
+    private val table: Map<String, SystemApp> = buildMap {
+        listOf("telefono", "phone", "chiamate", "chiama", "dialer", "tastierino", "compositore", "telefonate")
+            .forEach { put(it, SystemApp.PHONE) }
+        listOf("messaggi", "sms", "messages", "messaggistica").forEach { put(it, SystemApp.MESSAGES) }
+        listOf("fotocamera", "camera", "videocamera", "foto camera").forEach { put(it, SystemApp.CAMERA) }
+        listOf("impostazioni", "settings", "impostazioni del telefono").forEach { put(it, SystemApp.SETTINGS) }
+        listOf("contatti", "rubrica", "contacts").forEach { put(it, SystemApp.CONTACTS) }
+        listOf("galleria", "gallery").forEach { put(it, SystemApp.GALLERY) }
+        listOf("calendario", "agenda", "calendar").forEach { put(it, SystemApp.CALENDAR) }
+        listOf("browser", "internet").forEach { put(it, SystemApp.BROWSER) }
+        listOf("email", "e mail", "mail", "posta", "posta elettronica").forEach { put(it, SystemApp.EMAIL) }
+        listOf("calcolatrice", "calculator").forEach { put(it, SystemApp.CALCULATOR) }
+        listOf("mappe", "maps", "navigatore").forEach { put(it, SystemApp.MAPS) }
+        listOf("musica", "music").forEach { put(it, SystemApp.MUSIC) }
+    }
+
+    fun of(name: String): SystemApp? = table[QuickCommands.normalize(name)]
 }

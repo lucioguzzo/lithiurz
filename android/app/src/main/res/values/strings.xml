@@ -448,6 +448,7 @@
     <string name="nexus_act_scroll_right">Scorro a destra</string>
     <string name="nexus_act_back">Torno indietro</string>
     <string name="nexus_act_home">Vado alla schermata Home</string>
+    <string name="nexus_act_drawer">Apro l\'elenco delle app</string>
     <string name="nexus_act_open">Apro %1$s</string>
     <string name="nexus_act_wait">Aspetto che la schermata carichi</string>
     <string name="nexus_hands_label">NEXUS di GUZZOBOT</string>

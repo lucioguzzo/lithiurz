@@ -18,6 +18,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.WindowManager
@@ -29,6 +30,7 @@ import com.lucio.guzzobot.MainActivity
 import com.lucio.guzzobot.R
 import com.lucio.guzzobot.data.council.Seat
 import com.lucio.guzzobot.data.guide.ActType
+import com.lucio.guzzobot.data.guide.AppAliases
 import com.lucio.guzzobot.data.guide.GuideAction
 import com.lucio.guzzobot.data.guide.GuideReply
 import com.lucio.guzzobot.data.guide.GuideSeats
@@ -40,6 +42,7 @@ import com.lucio.guzzobot.data.guide.Quick
 import com.lucio.guzzobot.data.guide.QuickCommands
 import com.lucio.guzzobot.data.guide.ScreenElement
 import com.lucio.guzzobot.data.guide.ScreenGuide
+import com.lucio.guzzobot.data.guide.SystemApp
 import com.lucio.guzzobot.data.guide.WakeWord
 import com.lucio.guzzobot.data.media.DeviceListener
 import com.lucio.guzzobot.data.media.DeviceSpeaker
@@ -119,6 +122,9 @@ class ScreenGuideService : Service() {
 
     /** Fino a quando la prima frase vale anche senza dire «Nexus»: dopo un tocco della G. */
     private var calledUntil = 0L
+
+    /** Le app che open_app non ha trovato in questo compito: la seconda volta ci si ferma. */
+    private val missedApps = mutableSetOf<String>()
 
     /** La voce del telefono sta parlando (o sta per farlo): il microfono aspetta. */
     private var mouthBusy = false
@@ -478,13 +484,14 @@ class ScreenGuideService : Service() {
             }
             Quick.CLOSE -> stopSelf()
             Quick.MUTE -> mute(getString(R.string.nexus_ear_off))
-            Quick.HOME, Quick.BACK, Quick.SCROLL_DOWN, Quick.SCROLL_UP -> {
+            Quick.HOME, Quick.BACK, Quick.SCROLL_DOWN, Quick.SCROLL_UP, Quick.APPS -> {
                 // Senza le mani la richiesta va al modello, che spiega come fare.
                 if (hands == null) return request(text, typed)
                 val action = when (quick) {
                     Quick.HOME -> GuideAction(ActType.HOME)
                     Quick.BACK -> GuideAction(ActType.BACK)
                     Quick.SCROLL_UP -> GuideAction(ActType.SCROLL, direction = "up")
+                    Quick.APPS -> GuideAction(ActType.APP_DRAWER)
                     else -> GuideAction(ActType.SCROLL, direction = "down")
                 }
                 turn?.cancel()
@@ -499,8 +506,25 @@ class ScreenGuideService : Service() {
                     overlay?.update { it.copy(status = GuideStatus.IDLE, caption = failure ?: describe(action)) }
                 }
             }
-            null -> request(WakeWord.strip(text), typed)
+            null -> {
+                // «Apri il telefono»: un'app per nome si apre subito, senza modello e anche
+                // offline. A metà di un compito decide il modello, che sa cosa sta facendo.
+                val app = QuickCommands.openTarget(text)
+                if (app != null && turn?.isActive != true && pendingAction == null && !awaitingAnswer() && quickOpen(app)) return
+                request(WakeWord.strip(text), typed)
+            }
         }
+    }
+
+    private fun quickOpen(app: String): Boolean {
+        if (!openApp(app, strict = true)) return false
+        followUp?.cancel()
+        step = 0
+        val shown = getString(R.string.nexus_act_open, app.replaceFirstChar { it.uppercase() })
+        NexusLog.add("mossa", "open_app $app (comando veloce)")
+        NexusLog.add("esito", "fatto: open_app $app")
+        overlay?.update { it.copy(status = GuideStatus.IDLE, caption = shown, marks = emptyList(), pending = null, countdown = null, note = "") }
+        return true
     }
 
     /** NEXUS ha fatto una domanda (o ha lasciato il compito a metà) e aspetta la risposta. */
@@ -572,6 +596,7 @@ class ScreenGuideService : Service() {
             misses = 0
             missAt = null
             lastTap = null
+            if (!refine) missedApps.clear()
         }
         pendingAction = null
         turn = scope.launch {
@@ -636,7 +661,11 @@ class ScreenGuideService : Service() {
                 )
                 return@launch
             }
-            if (ScreenCapture.looksBlank(frame)) {
+            // Quasi tutto nero. Senza elementi leggibili è un'app protetta (banca, password):
+            // ci si ferma. Con gli elementi è un video con protezione anti-copia (Prime Video,
+            // Netflix): il video manca dalla foto ma i comandi ci sono, e si va avanti.
+            val dark = ScreenCapture.looksBlank(frame)
+            if (dark && elements.isEmpty()) {
                 frame.recycle()
                 say(getString(R.string.guide_protected))
                 return@launch
@@ -649,7 +678,8 @@ class ScreenGuideService : Service() {
                 charge.costUsd?.let { spent += it }
             }
             val reply = runCatching {
-                val prompt = if (refine) ScreenGuide.refinement(question, goal) else question
+                val prompt = (if (refine) ScreenGuide.refinement(question, goal) else question) +
+                    if (dark) ScreenGuide.DARK_NOTE else ""
                 withContext(tag) { guide.ask(seat, prompt, image, history, mode = effective, elements = elements) }
             }.getOrElse { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
@@ -807,6 +837,13 @@ class ScreenGuideService : Service() {
         }
         val failure = act(hands, action)
         NexusLog.add("esito", failure ?: "fatto: ${action.summary()}")
+        // L'app non si trova col nome: invece di fermarsi, il modello la cerca nel drawer.
+        if (failure != null && action.type == ActType.OPEN_APP && goal.isNotBlank() && missedApps.add(action.app.lowercase())) {
+            overlay?.update { it.copy(caption = failure, marks = emptyList()) }
+            delay(ACT_SETTLE_MS)
+            ask(ScreenGuide.missingApp(action.app, goal), automatic = true)
+            return
+        }
         if (failure != null) {
             step = 0
             overlay?.update { it.copy(status = GuideStatus.IDLE, caption = failure, marks = emptyList(), note = "") }
@@ -863,6 +900,13 @@ class ScreenGuideService : Service() {
                 ActType.BACK -> if (hands.back()) null else getString(R.string.nexus_act_failed)
                 ActType.HOME -> if (hands.home()) null else getString(R.string.nexus_act_failed)
                 ActType.OPEN_APP -> if (openApp(action.app)) null else getString(R.string.nexus_no_app, action.app)
+                // Il drawer si apre con il dito che sale dal fondo della home, sopra la barra di
+                // navigazione e sotto i widget: a metà schermo si scorrerebbe un widget.
+                ActType.APP_DRAWER -> {
+                    hands.home()
+                    delay(HOME_SETTLE_MS)
+                    if (hands.swipe(w / 2f, h * DRAWER_FROM, w / 2f, h * DRAWER_TO)) null else getString(R.string.nexus_act_failed)
+                }
                 ActType.WAIT -> {
                     delay(WAIT_MS)
                     null
@@ -876,7 +920,12 @@ class ScreenGuideService : Service() {
     }
 
     /** Apre un'app per nome, come appare sul telefono: prima uguale, poi che lo contiene. */
-    private fun openApp(name: String): Boolean {
+    /**
+     * Apre un'app per nome. [strict]: solo il nome esatto o un'app di sistema
+     * («telefono», «fotocamera»), mai una somiglianza: serve ai comandi veloci,
+     * dove «apri la quarta foto» non deve aprire Google Foto.
+     */
+    private fun openApp(name: String, strict: Boolean = false): Boolean {
         val wanted = name.trim().lowercase()
         if (wanted.isEmpty()) return false
         val manager = packageManager
@@ -890,16 +939,41 @@ class ScreenGuideService : Service() {
         val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         @Suppress("DEPRECATION")
         val apps = manager.queryIntentActivities(query, 0).map { it to it.loadLabel(manager).toString().trim().lowercase() }
-        val match = apps.firstOrNull { it.second == wanted }
+        val exact = apps.firstOrNull { it.second == wanted || QuickCommands.normalize(it.second) == QuickCommands.normalize(wanted) }
+        // «Telefono» su molti telefoni si chiama «Chiamate» o «Contatti»: si apre
+        // l'app che Android usa per quel compito, qualunque nome abbia.
+        if (exact == null) AppAliases.of(wanted)?.let { app -> if (openSystem(app)) return true }
+        if (strict && exact == null) return false
+        val match = exact
             ?: apps.firstOrNull { it.second.startsWith(wanted) }
             ?: apps.firstOrNull { it.second.contains(wanted) }
-            ?: apps.firstOrNull { it.second.length >= 3 && wanted.contains(it.second) }
+            // «google earth» contiene sia «earth» sia «google»: vince il nome più lungo.
+            ?: apps.filter { it.second.length >= 3 && wanted.contains(it.second) }.maxByOrNull { it.second.length }
             ?: return false
         val info = match.first.activityInfo
         val launch = manager.getLaunchIntentForPackage(info.packageName)
             ?: Intent(query).setClassName(info.packageName, info.name)
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching { startActivity(launch) }.isSuccess
+    }
+
+    private fun openSystem(app: SystemApp): Boolean {
+        fun category(name: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, name)
+        val intent = when (app) {
+            SystemApp.PHONE -> Intent(Intent.ACTION_DIAL)
+            SystemApp.MESSAGES -> category(Intent.CATEGORY_APP_MESSAGING)
+            SystemApp.CAMERA -> Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+            SystemApp.SETTINGS -> Intent(Settings.ACTION_SETTINGS)
+            SystemApp.CONTACTS -> category(Intent.CATEGORY_APP_CONTACTS)
+            SystemApp.GALLERY -> category(Intent.CATEGORY_APP_GALLERY)
+            SystemApp.CALENDAR -> category(Intent.CATEGORY_APP_CALENDAR)
+            SystemApp.BROWSER -> category(Intent.CATEGORY_APP_BROWSER)
+            SystemApp.EMAIL -> category(Intent.CATEGORY_APP_EMAIL)
+            SystemApp.CALCULATOR -> category(Intent.CATEGORY_APP_CALCULATOR)
+            SystemApp.MAPS -> category(Intent.CATEGORY_APP_MAPS)
+            SystemApp.MUSIC -> category(Intent.CATEGORY_APP_MUSIC)
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { startActivity(intent) }.isSuccess
     }
 
     /** La mossa detta all'utente, per il pop-up e la riga del passo. */
@@ -926,6 +1000,7 @@ class ScreenGuideService : Service() {
         ActType.BACK -> getString(R.string.nexus_act_back)
         ActType.HOME -> getString(R.string.nexus_act_home)
         ActType.OPEN_APP -> getString(R.string.nexus_act_open, action.app)
+        ActType.APP_DRAWER -> getString(R.string.nexus_act_drawer)
         ActType.WAIT -> getString(R.string.nexus_act_wait)
     }
 
@@ -1081,6 +1156,9 @@ class ScreenGuideService : Service() {
         private const val CONTEXT_MS = 300_000L
         private const val MAX_ADDITIONS = 4
         private const val CALLED_MS = 20_000L
+        private const val HOME_SETTLE_MS = 700L
+        private const val DRAWER_FROM = 0.86f
+        private const val DRAWER_TO = 0.30f
         private const val ANSWER_MS = 60_000L
 
         private val running = MutableStateFlow(false)

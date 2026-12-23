@@ -265,7 +265,9 @@ class ScreenGuideTest {
     fun `scorrere, scrivere e aprire app anche coi nomi alternativi`() {
         assertEquals("up", tapOf("""{"say":"s","action":{"type":"scroll_up"}}""")!!.direction)
         assertEquals("down", tapOf("""{"say":"s","action":"scroll down"}""")!!.direction)
-        assertEquals("left", tapOf("""{"say":"s","action":{"type":"swipe","direction":"sinistra"}}""")!!.direction)
+        // Il dito che va a sinistra porta in vista il contenuto a destra.
+        assertEquals("right", tapOf("""{"say":"s","action":{"type":"swipe","direction":"sinistra"}}""")!!.direction)
+        assertEquals("left", tapOf("""{"say":"s","action":{"type":"scroll","direction":"sinistra"}}""")!!.direction)
         val typed = tapOf("""{"say":"s","action":"type \"gatti neri\""}""")!!
         assertEquals(ActType.TYPE, typed.type)
         assertEquals("gatti neri", typed.text)
@@ -387,5 +389,46 @@ class ScreenGuideTest {
         listOf("scrolla le app", "Nexus scrolla", "scorri le app", "scrolla giù")
             .forEach { assertEquals(it, Quick.SCROLL_DOWN, QuickCommands.match(it)) }
         assertEquals(Quick.SCROLL_UP, QuickCommands.match("scrolla su"))
+    }
+
+    @Test
+    fun `«apri il telefono» si apre da solo, una richiesta più lunga va al modello`() {
+        assertEquals("telefono", QuickCommands.openTarget("Apri il telefono"))
+        assertEquals("telefono", QuickCommands.openTarget("Nexus, apri l'app Telefono per favore"))
+        assertEquals("whatsapp", QuickCommands.openTarget("avvia WhatsApp"))
+        assertEquals("quarta foto", QuickCommands.openTarget("apri la quarta foto"))
+        listOf(
+            "Apri Whatsapp Manda un messaggio a Cristiano Iorio",
+            "apri WhatsApp e scrivi a Cristiano",
+            "apri Amazon in Chrome",
+            "apri",
+            "telefono",
+        ).forEach { assertNull(it, QuickCommands.openTarget(it)) }
+        val aliases = com.lucio.guzzobot.data.guide.AppAliases
+        assertEquals(com.lucio.guzzobot.data.guide.SystemApp.PHONE, aliases.of("telefono"))
+        assertEquals(com.lucio.guzzobot.data.guide.SystemApp.PHONE, aliases.of("Chiamate"))
+        assertEquals(com.lucio.guzzobot.data.guide.SystemApp.CAMERA, aliases.of("fotocamera"))
+        assertEquals(com.lucio.guzzobot.data.guide.SystemApp.EMAIL, aliases.of("e-mail"))
+        assertNull(aliases.of("quarta foto"))
+        assertNull(aliases.of("whatsapp"))
+    }
+
+    @Test
+    fun `il drawer è una mossa a sé, e «swipe up» è il dito che sale`() {
+        listOf("app_drawer", "drawer", "all_apps", "open_app_drawer")
+            .forEach { assertEquals(it, ActType.APP_DRAWER, ScreenGuide.typeOf(it)) }
+        val drawer = guide.parse("""{"say":"Apro il drawer.","action":{"type":"app_drawer"},"done":false}""", NexusMode.AUTO)
+        assertEquals(ActType.APP_DRAWER, drawer.action?.type)
+        assertTrue(drawer.memory().contains("app_drawer"))
+        // «scroll up» mostra il contenuto più in alto; «swipe up» (dito che sale) quello più in basso.
+        assertEquals("up", guide.parse("""{"say":"s","action":{"type":"scroll","direction":"up"}}""", NexusMode.AUTO).action?.direction)
+        assertEquals("down", guide.parse("""{"say":"s","action":{"type":"swipe","direction":"up"}}""", NexusMode.AUTO).action?.direction)
+        assertEquals("down", guide.parse("""{"say":"s","action":{"type":"swipe_up"}}""", NexusMode.AUTO).action?.direction)
+        listOf("apri l'app drawer", "Nexus apri il drawer", "mostra tutte le app")
+            .forEach { assertEquals(it, Quick.APPS, QuickCommands.match(it)) }
+        assertTrue(ScreenGuide.system(NexusMode.AUTO).contains("app_drawer"))
+        // Il nero dei video protetti (Prime Video) non è un'app bloccata.
+        assertTrue(ScreenGuide.system(NexusMode.AUTO).contains("anti-copia"))
+        assertTrue(ScreenGuide.system(NexusMode.GUIDE).contains("anti-copia"))
     }
 }

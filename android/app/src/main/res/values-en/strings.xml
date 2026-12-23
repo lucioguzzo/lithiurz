@@ -446,6 +446,7 @@
     <string name="nexus_act_scroll_right">Scrolling right</string>
     <string name="nexus_act_back">Going back</string>
     <string name="nexus_act_home">Going to the Home screen</string>
+    <string name="nexus_act_drawer">Opening the app drawer</string>
     <string name="nexus_act_open">Opening %1$s</string>
     <string name="nexus_act_wait">Waiting for the screen to load</string>
     <string name="nexus_hands_label">NEXUS by GUZZOBOT</string>

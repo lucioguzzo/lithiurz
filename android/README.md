@@ -7,6 +7,34 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.5.2 — «Apri il telefono», il drawer, Google Earth
+
+- **Le app di sistema si trovano con qualunque nome.** «Telefono» su molti
+  telefoni si chiama «Chiamate» o «Contatti». Ora NEXUS apre l'app che Android
+  usa per quel compito, qualunque nome abbia. Vale per telefono, messaggi,
+  fotocamera, impostazioni, contatti, galleria, calendario, browser, email,
+  calcolatrice, mappe e musica.
+- **«Apri…» è un comando veloce.** Se la frase è solo «apri il telefono» o
+  «avvia WhatsApp», l'app si apre subito, senza modello e anche offline.
+  Una richiesta più lunga («apri WhatsApp e scrivi a…») va al modello come
+  prima. Lo stesso vale a metà di un compito, perché lì è il modello a sapere
+  cosa sta facendo.
+- **Il drawer delle app si apre davvero.** Prima NEXUS «scorreva su» a metà
+  schermo e muoveva il widget di Keep. Ora ha una mossa apposta: torna alla
+  home e fa salire il dito dal fondo dello schermo. Si può anche dire «apri il
+  drawer» o «mostra tutte le app»: è un comando veloce.
+- **Le app si aprono per nome, non frugando nelle cartelle.** NEXUS usa subito
+  «apri app» anche se l'icona non è sullo schermo. Se il nome non c'è, cerca
+  l'app nel drawer, una volta sola. «Google Earth» trova «Earth» e non apre più
+  per sbaglio l'app Google.
+- **Prime Video e Netflix non sono più «app protette».** Il video di queste
+  app negli screenshot esce nero per la protezione anti-copia. NEXUS lo
+  scambiava per un'app bancaria e si fermava. Ora, se sullo schermo ci sono
+  comandi leggibili, va avanti e sa che il nero è il film. Con le app delle
+  banche, dove non si legge niente, si ferma come prima.
+- **«Swipe up» non è più al contrario.** Se un modello scrive «swipe up» (il
+  dito che sale), NEXUS ora lo esegue così, e non come «scorri su».
+
 ## Novità della 7.5.1 — NEXUS capisce quando lo chiami e basta
 
 - **«Nexus» da solo lo chiama e basta.** Prima la parola sola andava al
