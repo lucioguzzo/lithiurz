@@ -67,6 +67,8 @@ import com.lucio.guzzobot.R
 import com.lucio.guzzobot.data.usage.Money
 import com.lucio.guzzobot.data.guide.NexusLog
 import com.lucio.guzzobot.data.guide.NexusMode
+import com.lucio.guzzobot.data.guide.NexusPace
+import com.lucio.guzzobot.data.model.ModelSpeed
 import com.lucio.guzzobot.service.guide.NexusEntry
 import com.lucio.guzzobot.service.guide.NexusHands
 import com.lucio.guzzobot.service.guide.ShizukuUnlock
@@ -318,6 +320,42 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                     Switch(checked = settings.nexusCountdown, onCheckedChange = { viewModel.setNexusCountdown(it) })
                 }
             }
+            if (mode.acts) {
+                Text(
+                    text = stringResource(R.string.nexus_pace),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 18.dp),
+                )
+                Text(
+                    text = stringResource(R.string.nexus_pace_why),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val pace = NexusPace.of(settings.nexusPace)
+                listOf(
+                    Triple(NexusPace.FAST, R.string.nexus_pace_fast, R.string.nexus_pace_fast_why),
+                    Triple(NexusPace.NORMAL, R.string.nexus_pace_normal, R.string.nexus_pace_normal_why),
+                    Triple(NexusPace.SLOW, R.string.nexus_pace_slow, R.string.nexus_pace_slow_why),
+                ).forEach { (option, title, why) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.setNexusPace(option.key) }
+                            .padding(vertical = 2.dp),
+                    ) {
+                        RadioButton(selected = pace == option, onClick = { viewModel.setNexusPace(option.key) })
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(title), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = stringResource(why),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
             if (mode.acts && !handsOk) {
                 Text(
                     text = stringResource(R.string.nexus_mode_needs_hands),
@@ -362,6 +400,11 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(top = 24.dp),
             )
+            Text(
+                text = stringResource(R.string.guide_model_speed_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (candidates.isEmpty()) {
                 Text(
                     text = stringResource(R.string.guide_model_none),
@@ -384,7 +427,12 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                         Text(ref.model, style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = viewModel.providerLabel(ref.providerId) + " · " +
-                                stringResource(R.string.guide_model_cost, Money.format(cost)),
+                                stringResource(R.string.guide_model_cost, Money.format(cost)) +
+                                when (ModelSpeed.of(ref.model)) {
+                                    ModelSpeed.FAST -> " · " + stringResource(R.string.guide_model_fast)
+                                    ModelSpeed.SLOW -> " · " + stringResource(R.string.guide_model_slow)
+                                    null -> ""
+                                },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -74,6 +74,31 @@ enum class NexusMode(val key: String) {
 }
 
 /**
+ * Il ritmo di NEXUS, che l'utente cambia anche a voce mentre lavora.
+ * Lento: mostra ogni passo e dove tocca, una mossa per turno. Normale: lavora
+ * in silenzio. Veloce: in silenzio, pause minime e più mosse per turno.
+ */
+enum class NexusPace(val key: String) {
+    SLOW("slow"),
+    NORMAL("normal"),
+    FAST("fast"),
+    ;
+
+    /** Il pop-up si apre solo quando serve all'utente: domande, conferme, risultato. */
+    val silent: Boolean get() = this != SLOW
+
+    /** Più mosse per turno, senza una nuova foto in mezzo. */
+    val chains: Boolean get() = this != SLOW
+
+    fun faster(): NexusPace = entries[(ordinal + 1).coerceAtMost(entries.size - 1)]
+    fun slower(): NexusPace = entries[(ordinal - 1).coerceAtLeast(0)]
+
+    companion object {
+        fun of(key: String?): NexusPace = entries.firstOrNull { it.key == key } ?: FAST
+    }
+}
+
+/**
  * Un elemento dello schermo letto dall'accessibilità di Android, numerato:
  * il modello può dire «tocca il 12» invece di stimare le coordinate.
  * Il riquadro è in frazioni dello schermo, come i segni.
@@ -175,6 +200,11 @@ data class GuideReply(
     val sensitive: Boolean = false,
     /** La risposta del modello così com'è arrivata: per il registro dei passi. */
     val raw: String = "",
+    /**
+     * Le mosse che seguono [action] senza bisogno di guardare di nuovo lo schermo
+     * (tocca il campo, scrivi, invia): si fanno di fila, e si risparmia un giro.
+     */
+    val then: List<GuideAction> = emptyList(),
 ) {
     /**
      * Come questo turno resta nella cronologia: lo stesso JSON che si chiede al
@@ -185,28 +215,24 @@ data class GuideReply(
     fun memory(): String = buildJsonObject {
         put("say", JsonPrimitive(say))
         val a = action
-        if (a == null) {
-            put("action", JsonNull)
-        } else {
-            put(
-                "action",
-                buildJsonObject {
-                    put("type", JsonPrimitive(a.type.name.lowercase()))
-                    when (a.type) {
-                        ActType.TAP, ActType.LONG_PRESS -> if (a.label.isNotBlank()) put("label", JsonPrimitive(a.label))
-                        ActType.TYPE -> {
-                            put("text", JsonPrimitive(a.text))
-                            if (a.submit) put("submit", JsonPrimitive(true))
-                        }
-                        ActType.SCROLL -> put("direction", JsonPrimitive(a.direction))
-                        ActType.OPEN_APP -> put("app", JsonPrimitive(a.app))
-                        else -> Unit
-                    }
-                },
-            )
-        }
+        if (a == null) put("action", JsonNull) else put("action", remembered(a))
+        if (a != null && then.isNotEmpty()) put("then", JsonArray(then.map(::remembered)))
         put("done", JsonPrimitive(done))
     }.toString()
+
+    private fun remembered(a: GuideAction) = buildJsonObject {
+        put("type", JsonPrimitive(a.type.name.lowercase()))
+        when (a.type) {
+            ActType.TAP, ActType.LONG_PRESS -> if (a.label.isNotBlank()) put("label", JsonPrimitive(a.label))
+            ActType.TYPE -> {
+                put("text", JsonPrimitive(a.text))
+                if (a.submit) put("submit", JsonPrimitive(true))
+            }
+            ActType.SCROLL -> put("direction", JsonPrimitive(a.direction))
+            ActType.OPEN_APP -> put("app", JsonPrimitive(a.app))
+            else -> Unit
+        }
+    }
 }
 
 /** Un turno passato, solo testo: le immagini vecchie costano e non servono. */
@@ -323,7 +349,36 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             action = action,
             sensitive = sensitive,
             raw = raw,
+            then = if (action == null || sensitive) emptyList() else chainOf(root, byId),
         )
+    }
+
+    /**
+     * Le mosse successive, in "then" o dopo la prima di un elenco "actions".
+     * Solo quelle che non cambiano schermata da sole e non sono delicate: alla
+     * prima che non va bene la catena si ferma, e il resto lo decide il turno dopo.
+     */
+    private fun chainOf(root: JsonObject, byId: Map<Int, ScreenElement>): List<GuideAction> {
+        val listed = THEN_KEYS.firstNotNullOfOrNull { root[it] as? JsonArray }
+            ?: (ACTION_KEYS.firstNotNullOfOrNull { root[it] as? JsonArray })?.drop(1)
+            ?: return emptyList()
+        val chain = ArrayList<GuideAction>()
+        for (item in listed) {
+            val next = when (item) {
+                is JsonObject -> action(item, byId)
+                is JsonPrimitive -> item.contentOrNull?.let { textAction(it, byId) }
+                else -> null
+            } ?: break
+            if (next.type !in CHAINABLE) break
+            if (next.type != ActType.TYPE && next.type != ActType.SCROLL &&
+                (Sensitive.matches(next.label) || Sensitive.matches(next.element?.let { byId[it]?.label }))
+            ) {
+                break
+            }
+            chain += next
+            if (chain.size >= MAX_CHAIN) break
+        }
+        return chain
     }
 
     private fun plain(raw: String, mode: NexusMode, byId: Map<Int, ScreenElement>): GuideReply {
@@ -517,6 +572,11 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         private val OPPOSITE = mapOf("up" to "down", "down" to "up", "left" to "right", "right" to "left")
         private val DIRECTION_WORDS = mapOf("giu" to "down", "giù" to "down", "basso" to "down", "su" to "up", "alto" to "up", "sinistra" to "left", "destra" to "right")
         private val ACTION_KEYS = listOf("action", "actions", "next_action", "move", "mossa", "azione")
+        private val THEN_KEYS = listOf("then", "next", "after", "poi", "dopo", "then_actions")
+        private val CHAINABLE = setOf(ActType.TAP, ActType.LONG_PRESS, ActType.TYPE, ActType.SCROLL, ActType.BACK, ActType.WAIT)
+
+        /** Mosse oltre la prima in un turno: di più sarebbe tirare a indovinare lo schermo. */
+        const val MAX_CHAIN = 2
         private val TYPE_KEYS = listOf("type", "action", "name", "kind", "op", "tipo")
         private val ELEMENT_KEYS = listOf("element", "element_id", "elementId", "id", "index", "idx", "target", "n", "number", "num", "elemento")
         private val LABEL_KEYS = listOf("label", "name_of_element", "element_label", "description", "etichetta")
@@ -569,10 +629,12 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
 
         /** Una frase detta a compito in corso: corregge o completa, non ricomincia da zero. */
         fun refinement(text: String, goal: String) =
-            "L'utente ti dice adesso: «${text.trim()}». Obiettivo complessivo: $goal. " +
+            "L'utente ti dice adesso, mentre lavori: «${text.trim()}». Obiettivo complessivo: $goal. " +
                 "Lo screenshot allegato è lo schermo adesso (l'utente potrebbe aver toccato qualcosa lui). " +
-                "Tieni conto di quello che ha appena detto e fai la prossima mossa in \"action\"; " +
-                "se ti manca ancora un dato, chiedilo con \"action\": null."
+                "Se è una domanda, rispondi in \"say\" in una o due frasi (questa volta l'utente la legge) e " +
+                "poi continua il compito con la prossima mossa in \"action\": la domanda non ferma il lavoro. " +
+                "Se corregge o completa l'obiettivo, tienine conto e fai la prossima mossa in \"action\". " +
+                "Se ti manca ancora un dato, chiedilo con \"action\": null."
 
         /** Il messaggio con cui NEXUS, dopo una mossa, guarda di nuovo e decide la prossima. */
         /** Lo screenshot è quasi nero ma ci sono elementi: quasi sempre un video protetto. */
@@ -587,8 +649,10 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
                 "l'app nell'elenco (anche con un nome simile); se non c'è, dillo all'utente con " +
                 "\"action\": null. Non cercarla nelle cartelle della home."
 
-        fun continuation(done: GuideAction, goal: String) =
-            "Ho eseguito: ${done.summary()}. Lo screenshot allegato è lo schermo adesso. " +
+        fun continuation(done: GuideAction, goal: String) = continuation(listOf(done), goal)
+
+        fun continuation(done: List<GuideAction>, goal: String) =
+            "Ho eseguito: ${done.joinToString(", poi ") { it.summary() }}. Lo screenshot allegato è lo schermo adesso. " +
                 "Obiettivo dell'utente: $goal. Qual è la prossima mossa? Mettila in \"action\". " +
                 "Se ti serve un dato che solo l'utente può darti, chiedilo con \"action\": null. " +
                 "Se l'obiettivo è raggiunto, done: true."
@@ -604,7 +668,6 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
               non parte o che l'app è bloccata: giudica dai comandi e dagli elementi intorno.
             - Rispondi per iscritto in un pop-up piccolo: in "say" al massimo due frasi brevi,
               dirette, senza elenchi, markdown o emoji. Nella lingua dell'utente.
-            - Un passo alla volta.
             - Indica gli elementi con i segni. Le coordinate sono in millesimi dello screenshot:
               x da sinistra (0) a destra (1000), y dall'alto (0) in basso (1000). Per ogni
               elemento dai il riquadro "box": [x1, y1, x2, y2], il più preciso possibile; se c'è
@@ -619,6 +682,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         """.trimIndent()
 
         private val GUIDE = """
+            Un passo alla volta.
             In questa modalità non puoi agire: indichi, e l'utente tocca. Non dire mai di aver
             toccato tu. Non mettere "action".
 
@@ -627,8 +691,15 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         """.trimIndent()
 
         private val ACT = """
-            Puoi agire sul telefono: UNA mossa per turno, in "action". Dopo ogni mossa ricevi un
-            nuovo screenshot e decidi la successiva. In "say" dici in poche parole cosa fai.
+            Puoi agire sul telefono: la mossa di questo turno va in "action". Dopo ogni turno ricevi
+            un nuovo screenshot e decidi come continuare. L'utente vuole il risultato in fretta:
+            mentre lavori non legge "say", quindi lì bastano due-cinque parole su cosa fai. Lo legge
+            quando gli fai una domanda, gli rispondi o hai finito: allora scrivi una frase vera.
+            Per fare prima: se dopo "action" le mosse seguenti sono certe senza guardare di nuovo
+            lo schermo, mettile in "then" (al massimo 2), in ordine. Esempio: "action" tocca la
+            barra di ricerca, "then": [{"type": "type", "text": "Mario Rossi", "submit": true}].
+            In "then" solo tap, type, scroll o back su cose già visibili adesso: mai open_app, mai
+            mosse delicate, mai mosse che dipendono da cosa apparirà dopo. Nel dubbio, "then": [].
             Mosse:
             - {"type": "tap", "element": 12, "label": "nome breve dell'elemento"} (oppure "box": [...] se non è nell'elenco)
             - {"type": "long_press", "element": 12, "label": "..."}
@@ -670,7 +741,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
 
             Ogni tua risposta, in ogni turno e anche dopo molti turni, è SOLO questo JSON, senza
             testo prima o dopo:
-            {"say": "frase breve", "marks": [{"type": "circle|box|arrow|label", "element": 12, "text": "etichetta breve"}], "action": {"type": "tap", "element": 12, "label": "..."}, "sensitive": false, "done": false}
+            {"say": "frase breve", "marks": [{"type": "circle|box|arrow|label", "element": 12, "text": "etichetta breve"}], "action": {"type": "tap", "element": 12, "label": "..."}, "then": [], "sensitive": false, "done": false}
         """.trimIndent()
     }
 }

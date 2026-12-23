@@ -434,6 +434,8 @@ data class AppSettings(
     val nexusListen: Boolean = true,
     /** In autonomia, le mosse delicate partono dopo 3 secondi annullabili invece di aspettare il sì. */
     val nexusCountdown: Boolean = false,
+    /** Il ritmo di NEXUS: "slow" mostra ogni passo, "normal" lavora in silenzio, "fast" anche senza pause. */
+    val nexusPace: String = "fast",
 ) {
     val activeProvider: Provider?
         get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()

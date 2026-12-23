@@ -7,6 +7,33 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.6 — NEXUS veloce
+
+- **Lavora in silenzio.** Mentre NEXUS esegue un compito il pop-up resta
+  chiuso: sulla G gira l'anello e compare il numero del passo. Il pop-up si
+  apre solo quando serve a te: una domanda, una conferma, il risultato o un
+  errore. Tutti i passi restano nel registro.
+- **Tre ritmi: veloce (predefinito), normale, lento.** Si scelgono nella
+  scheda di NEXUS o a voce mentre lavora: «più veloce», «sbrigati»,
+  «rallenta», «vai piano». Il ritmo lento mostra ogni passo e dove sta per
+  toccare, come prima.
+- **Niente più pause fisse.** Dopo ogni mossa NEXUS guarda quando lo schermo
+  smette di cambiare, invece di aspettare sempre 1,2 secondi. L'anteprima del
+  tocco resta solo al ritmo lento.
+- **Più mosse per turno.** Quando i passi successivi sono certi (tocca la
+  ricerca, scrivi, invia), il modello li manda insieme e NEXUS li esegue di
+  fila, senza un altro giro col modello. Mai per aprire app o per le mosse
+  delicate. Prima di ogni mossa della catena l'elemento viene ritrovato sullo
+  schermo; se non c'è più, decide il modello.
+- **Domande durante il lavoro.** «Quanto manca?», «cosa stai cercando?»:
+  NEXUS risponde nel pop-up e continua il compito.
+- **Foto più leggera** (1024 pixel invece di 1280): si invia prima e costa
+  meno token.
+- **Modello veloce per NEXUS.** Nella scheda i modelli sono segnati come
+  «veloce» o «lento: ragiona a ogni passo». Se non ne scegli uno, NEXUS evita
+  quelli che ragionano a lungo e prende uno svelto che vede le immagini.
+- Nel registro ogni risposta del modello riporta quanto ci ha messo.
+
 ## Novità della 7.5.3 — Gemini non resta più muto
 
 - **Niente più chat muta.** Quando un modello risponde «OK» ma senza una

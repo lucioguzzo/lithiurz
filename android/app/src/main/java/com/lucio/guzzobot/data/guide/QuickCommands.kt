@@ -3,7 +3,7 @@ package com.lucio.guzzobot.data.guide
 import java.text.Normalizer
 
 /** I comandi che NEXUS esegue subito, senza chiedere al modello: istantanei e gratis. */
-enum class Quick { STOP, CLOSE, MUTE, HOME, BACK, SCROLL_DOWN, SCROLL_UP, APPS }
+enum class Quick { STOP, CLOSE, MUTE, HOME, BACK, SCROLL_DOWN, SCROLL_UP, APPS, FASTER, SLOWER }
 
 /**
  * Riconosce i comandi al volo solo quando sono tutta la frase: «torna
@@ -39,6 +39,17 @@ object QuickCommands {
             "scorri su", "scorri in su", "scorri verso l alto", "sali", "vai su", "torna su", "scroll up",
             "scrolla su", "scrolla in su", "scrolla verso l alto",
         ).forEach { put(it, Quick.SCROLL_UP) }
+        // Il ritmo, cambiato a voce mentre lavora: non ferma il compito.
+        listOf(
+            "piu veloce", "vai piu veloce", "fai piu veloce", "fai piu in fretta", "piu in fretta", "veloce", "vai veloce",
+            "velocizza", "accelera", "sbrigati", "muoviti", "dai muoviti", "fai presto", "piu rapido", "vai piu rapido",
+            "faster", "go faster", "hurry", "hurry up", "speed up",
+        ).forEach { put(it, Quick.FASTER) }
+        listOf(
+            "piu lento", "vai piu lento", "piu piano", "vai piu piano", "vai piano", "piano", "rallenta", "rallenta un po",
+            "con calma", "fai con calma", "vai con calma", "lento", "vai lento", "fammi vedere", "fammi vedere i passi",
+            "slower", "slow down", "go slower",
+        ).forEach { put(it, Quick.SLOWER) }
     }
 
     private val fillers = listOf("nexus", "per favore", "perfavore", "grazie", "please", "ok", "dai")

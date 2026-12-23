@@ -158,7 +158,7 @@ class ScreenCapture(private val projection: MediaProjection) {
         }
 
         /** Abbastanza per leggere i testi dei pulsanti, senza pagare pixel inutili. */
-        const val MAX_SIDE = 1280
+        const val MAX_SIDE = 1024
 
         /** In JPEG e in data URL, come la vogliono le API compatibili con OpenAI. */
         fun dataUrl(bitmap: Bitmap): String {

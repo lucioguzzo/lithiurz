@@ -504,4 +504,20 @@
     <string name="nexus_tile_added">NEXUS è nella tendina</string>
     <string name="nexus_tile_manual">Per la tendina: aprila, tocca la matita (modifica) e trascina il riquadro NEXUS tra quelli attivi.</string>
     <string name="nexus_anywhere_longpress">Anche tenendo premuta l\'icona di GUZZOBOT compare «NEXUS».</string>
+    <string name="nexus_pace_max">Vado già al massimo.</string>
+    <string name="nexus_pace_min">Vado già piano: ti mostro ogni passo.</string>
+    <string name="nexus_pace_now_fast">Vado veloce.</string>
+    <string name="nexus_pace_now_normal">Ritmo normale: lavoro in silenzio.</string>
+    <string name="nexus_pace_now_slow">Vado piano: ti mostro ogni passo.</string>
+    <string name="nexus_pace">Ritmo</string>
+    <string name="nexus_pace_why">Puoi cambiarlo anche a voce mentre lavora: «più veloce», «rallenta».</string>
+    <string name="nexus_pace_slow">Lento</string>
+    <string name="nexus_pace_slow_why">Ti mostra ogni passo nel pop-up e dove sta per toccare. Una mossa alla volta.</string>
+    <string name="nexus_pace_normal">Normale</string>
+    <string name="nexus_pace_normal_why">Lavora in silenzio: il pop-up si apre solo per domande, conferme e risultato.</string>
+    <string name="nexus_pace_fast">Veloce</string>
+    <string name="nexus_pace_fast_why">In silenzio, con pause minime e più mosse per turno quando sono sicure.</string>
+    <string name="guide_model_fast">veloce</string>
+    <string name="guide_model_slow">lento: ragiona a ogni passo</string>
+    <string name="guide_model_speed_hint">Per NEXUS conviene un modello veloce che veda le immagini (flash, mini, lite): risponde a ogni passo.</string>
 </resources>

@@ -431,4 +431,118 @@ class ScreenGuideTest {
         assertTrue(ScreenGuide.system(NexusMode.AUTO).contains("anti-copia"))
         assertTrue(ScreenGuide.system(NexusMode.GUIDE).contains("anti-copia"))
     }
+
+    private val searchScreen = listOf(
+        ScreenElement(5, "campo", "Cerca", 0.1f, 0.05f, 0.9f, 0.1f),
+        ScreenElement(6, "pulsante", "Invia", 0.8f, 0.9f, 0.95f, 0.95f),
+    )
+
+    @Test
+    fun `le mosse certe arrivano in then e si fanno di fila`() {
+        val reply = guide.parse(
+            """{"say":"Cerco","action":{"type":"tap","element":5,"label":"Cerca"},""" +
+                """"then":[{"type":"type","text":"Mario","submit":true}],"done":false}""",
+            NexusMode.AUTO,
+            searchScreen,
+        )
+        assertEquals(ActType.TAP, reply.action!!.type)
+        assertEquals(1, reply.then.size)
+        assertEquals(ActType.TYPE, reply.then[0].type)
+        assertEquals("Mario", reply.then[0].text)
+        assertTrue(reply.memory().contains("\"then\""))
+    }
+
+    @Test
+    fun `un elenco di azioni diventa prima mossa piu catena, al massimo due`() {
+        val reply = guide.parse(
+            """{"say":"x","actions":[{"type":"tap","element":5},{"type":"type","text":"a"},""" +
+                """{"type":"scroll","direction":"down"},{"type":"back"}]}""",
+            NexusMode.AUTO,
+            searchScreen,
+        )
+        assertEquals(ActType.TAP, reply.action!!.type)
+        assertEquals(ScreenGuide.MAX_CHAIN, reply.then.size)
+    }
+
+    @Test
+    fun `la catena si ferma ad aprire app e a mosse delicate`() {
+        val open = guide.parse(
+            """{"say":"x","action":{"type":"back"},"then":[{"type":"open_app","app":"Chrome"},{"type":"back"}]}""",
+            NexusMode.AUTO,
+        )
+        assertTrue(open.then.isEmpty())
+        val send = guide.parse(
+            """{"say":"x","action":{"type":"type","text":"ciao","element":5},"then":[{"type":"tap","element":6,"label":"Invia"}]}""",
+            NexusMode.AUTO,
+            searchScreen,
+        )
+        assertTrue("toccare Invia va confermato in un turno suo", send.then.isEmpty())
+        val sensitive = guide.parse(
+            """{"say":"x","action":{"type":"tap","element":5},"sensitive":true,"then":[{"type":"back"}]}""",
+            NexusMode.AUTO,
+            searchScreen,
+        )
+        assertTrue(sensitive.then.isEmpty())
+    }
+
+    @Test
+    fun `senza poter agire la catena non c'e`() {
+        val reply = guide.parse(
+            """{"say":"x","action":{"type":"tap","element":5},"then":[{"type":"back"}]}""",
+            NexusMode.GUIDE,
+            searchScreen,
+        )
+        assertNull(reply.action)
+        assertTrue(reply.then.isEmpty())
+    }
+
+    @Test
+    fun `il seguito elenca tutte le mosse fatte`() {
+        val text = ScreenGuide.continuation(
+            listOf(GuideAction(ActType.TAP, label = "Cerca"), GuideAction(ActType.TYPE, text = "Mario", submit = true)),
+            "cerca Mario",
+        )
+        assertTrue(text, text.contains("tap \"Cerca\", poi type \"Mario\" + invio"))
+    }
+
+    @Test
+    fun `una domanda a compito in corso ha risposta e il lavoro continua`() {
+        val text = ScreenGuide.refinement("quanto manca?", "manda un messaggio")
+        assertTrue(text.contains("domanda"))
+        assertTrue(text.contains("non ferma il lavoro"))
+    }
+
+    @Test
+    fun `il ritmo predefinito e veloce e si cambia a voce`() {
+        assertEquals(com.lucio.guzzobot.data.guide.NexusPace.FAST, com.lucio.guzzobot.data.guide.NexusPace.of(null))
+        assertEquals(com.lucio.guzzobot.data.guide.NexusPace.FAST, com.lucio.guzzobot.data.guide.NexusPace.FAST.faster())
+        assertEquals(com.lucio.guzzobot.data.guide.NexusPace.NORMAL, com.lucio.guzzobot.data.guide.NexusPace.FAST.slower())
+        assertEquals(com.lucio.guzzobot.data.guide.NexusPace.SLOW, com.lucio.guzzobot.data.guide.NexusPace.SLOW.slower())
+        assertFalse(com.lucio.guzzobot.data.guide.NexusPace.SLOW.silent)
+        assertEquals(Quick.FASTER, QuickCommands.match("Nexus, più veloce"))
+        assertEquals(Quick.FASTER, QuickCommands.match("sbrigati"))
+        assertEquals(Quick.SLOWER, QuickCommands.match("rallenta per favore"))
+        assertEquals(Quick.SLOWER, QuickCommands.match("vai più piano"))
+        assertNull(QuickCommands.match("vai più veloce su Google Maps e cerca Roma"))
+    }
+
+    @Test
+    fun `la velocita dei modelli si capisce dal nome`() {
+        val speed = com.lucio.guzzobot.data.model.ModelSpeed
+        assertEquals(com.lucio.guzzobot.data.model.ModelSpeed.FAST, speed.of("gemini-3.8-flash"))
+        assertEquals(com.lucio.guzzobot.data.model.ModelSpeed.FAST, speed.of("gpt-5-mini"))
+        assertEquals(com.lucio.guzzobot.data.model.ModelSpeed.FAST, speed.of("deepseek-v4.1-flash"))
+        assertEquals(com.lucio.guzzobot.data.model.ModelSpeed.SLOW, speed.of("deepseek-v4-pro"))
+        assertEquals(com.lucio.guzzobot.data.model.ModelSpeed.SLOW, speed.of("o3"))
+        assertEquals(com.lucio.guzzobot.data.model.ModelSpeed.SLOW, speed.of("openai/o4"))
+        assertEquals(com.lucio.guzzobot.data.model.ModelSpeed.SLOW, speed.of("qwen3-vl-235b-thinking"))
+        assertNull(speed.of("gpt-4o"))
+    }
+
+    @Test
+    fun `il prompt chiede poche parole mentre lavora e spiega then`() {
+        val prompt = ScreenGuide.system(NexusMode.AUTO)
+        assertTrue(prompt.contains("\"then\""))
+        assertTrue(prompt.contains("non legge \"say\""))
+    }
 }

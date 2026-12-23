@@ -38,6 +38,7 @@ import com.lucio.guzzobot.data.guide.GuideTurn
 import com.lucio.guzzobot.data.guide.Mark
 import com.lucio.guzzobot.data.guide.NexusLog
 import com.lucio.guzzobot.data.guide.NexusMode
+import com.lucio.guzzobot.data.guide.NexusPace
 import com.lucio.guzzobot.data.guide.Quick
 import com.lucio.guzzobot.data.guide.QuickCommands
 import com.lucio.guzzobot.data.guide.ScreenElement
@@ -93,6 +94,12 @@ class ScreenGuideService : Service() {
 
     /** La mossa proposta che aspetta il «Fai tu». */
     private var pendingAction: GuideAction? = null
+
+    /** Le mosse da fare di fila dopo quella in attesa, se l'utente dice sì. */
+    private var pendingThen: List<GuideAction> = emptyList()
+
+    /** Gli elementi dell'ultima foto: per ritrovarli dopo una mossa, in una catena. */
+    private var lastElements: List<ScreenElement> = emptyList()
 
     /** Quello che l'utente ha chiesto: resta fermo mentre NEXUS fa i passi. */
     private var goal = ""
@@ -484,6 +491,7 @@ class ScreenGuideService : Service() {
             }
             Quick.CLOSE -> stopSelf()
             Quick.MUTE -> mute(getString(R.string.nexus_ear_off))
+            Quick.FASTER, Quick.SLOWER -> changePace(faster = quick == Quick.FASTER)
             Quick.HOME, Quick.BACK, Quick.SCROLL_DOWN, Quick.SCROLL_UP, Quick.APPS -> {
                 // Senza le mani la richiesta va al modello, che spiega come fare.
                 if (hands == null) return request(text, typed)
@@ -514,6 +522,27 @@ class ScreenGuideService : Service() {
                 request(WakeWord.strip(text), typed)
             }
         }
+    }
+
+    private fun pace(): NexusPace = NexusPace.of(settings.nexusPace)
+
+    /** «Più veloce», «rallenta»: il ritmo cambia subito, anche a compito in corso, e resta salvato. */
+    private fun changePace(faster: Boolean) {
+        val now = pace()
+        val next = if (faster) now.faster() else now.slower()
+        settings = settings.copy(nexusPace = next.key)
+        scope.launch { (application as GuzzoBotApp).container.settingsStore.setNexusPace(next.key) }
+        NexusLog.add("ritmo", next.key)
+        val text = getString(
+            when {
+                next == now && faster -> R.string.nexus_pace_max
+                next == now -> R.string.nexus_pace_min
+                next == NexusPace.FAST -> R.string.nexus_pace_now_fast
+                next == NexusPace.NORMAL -> R.string.nexus_pace_now_normal
+                else -> R.string.nexus_pace_now_slow
+            },
+        )
+        overlay?.update { it.copy(caption = text) }
     }
 
     private fun quickOpen(app: String): Boolean {
@@ -564,11 +593,13 @@ class ScreenGuideService : Service() {
     /** «Fai tu»: la mossa in attesa si esegue, e poi si guarda di nuovo. */
     private fun confirm() {
         val action = pendingAction ?: return
+        val then = pendingThen
         pendingAction = null
+        pendingThen = emptyList()
         followUp?.cancel()
         overlay?.update { it.copy(pending = null, countdown = null, sensitive = false) }
         turn?.cancel()
-        turn = scope.launch { perform(action) }
+        turn = scope.launch { perform(action, then) }
     }
 
     /** «Lo faccio io» (o «Annulla» durante il conto alla rovescia): i segni restano. */
@@ -618,20 +649,35 @@ class ScreenGuideService : Service() {
                 say(getString(R.string.nexus_offline))
                 return@launch
             }
+            // In silenzio il pop-up non si apre per dire «guardo»: gira l'anello della G.
+            // Quello che c'è già (una risposta all'utente) resta finché non serve altro.
+            val silent = pace().silent && effective.acts
             shown.update {
                 it.copy(
                     status = GuideStatus.THINKING,
-                    caption = if (automatic) getString(R.string.guide_looking) else "«$question»",
+                    caption = when {
+                        silent && automatic -> it.caption
+                        silent -> ""
+                        automatic -> getString(R.string.guide_looking)
+                        else -> "«$question»"
+                    },
                     marks = emptyList(),
                     pending = null, countdown = null,
                     sensitive = false,
                     note = if (step > 0) getString(R.string.nexus_step, step) else "",
+                    step = step,
                 )
             }
             // Via la bolla e i segni, un attimo, e poi la foto.
             shown.hide()
             // Dopo una domanda scritta la tastiera sta ancora scendendo: la si aspetta.
-            delay(if (typed) KEYBOARD_DELAY_MS else CAPTURE_DELAY_MS)
+            delay(
+                when {
+                    typed -> KEYBOARD_DELAY_MS
+                    pace() == NexusPace.FAST -> FAST_CAPTURE_MS
+                    else -> CAPTURE_DELAY_MS
+                },
+            )
             val (sw, sh, _) = screenSize()
             // Gli elementi numerati, letti nello stesso istante della foto.
             val snapshot = NexusHands.instance?.let { hands ->
@@ -646,6 +692,7 @@ class ScreenGuideService : Service() {
             shown.reveal()
             val elements = snapshot?.elements.orEmpty()
             elementNodes = snapshot?.nodes.orEmpty()
+            lastElements = elements
             checkLastTap(ScreenElement.fingerprint(elements))
             if (frame == null) {
                 val hands = NexusHands.instance
@@ -677,6 +724,7 @@ class ScreenGuideService : Service() {
             val tag = UsageTag(conversationId = null, kind = UsageKind.GUIDE) { charge ->
                 charge.costUsd?.let { spent += it }
             }
+            val asked0 = SystemClock.uptimeMillis()
             val reply = runCatching {
                 val prompt = (if (refine) ScreenGuide.refinement(question, goal) else question) +
                     if (dark) ScreenGuide.DARK_NOTE else ""
@@ -693,21 +741,29 @@ class ScreenGuideService : Service() {
             if (!isActive) return@launch
             last = reply
             lastAskAt = SystemClock.uptimeMillis()
-            NexusLog.add("modello", "(${effective.key}, ${elements.size} elementi) " + reply.raw.ifBlank { reply.say })
+            val seconds = (SystemClock.uptimeMillis() - asked0) / 1000.0
+            NexusLog.add(
+                "modello",
+                "(${effective.key}, ${pace().key}, ${elements.size} elementi, ${String.format(java.util.Locale.ROOT, "%.1f", seconds)} s) " +
+                    reply.raw.ifBlank { reply.say },
+            )
             NexusLog.add(
                 "mossa",
                 reply.action?.let { a ->
-                    a.summary() + (a.element?.let { n -> " [elemento $n]" } ?: "") + (if (reply.sensitive) " (delicata)" else "")
+                    a.summary() + (a.element?.let { n -> " [elemento $n]" } ?: "") + (if (reply.sensitive) " (delicata)" else "") +
+                        (if (reply.then.isNotEmpty()) ", poi " + reply.then.joinToString(", poi ") { it.summary() } else "")
                 }
                     ?: if (reply.done) "nessuna: obiettivo raggiunto" else "nessuna: aspetta l'utente",
             )
             // Nella cronologia la risposta resta nello stesso JSON che si chiede al modello.
-            history += GuideTurn(question, reply.memory())
+            history += GuideTurn(question, reply.copy(then = if (pace().chains) reply.then else emptyList()).memory())
             if (history.size > 12) history.removeAt(0)
             val (w, h, _) = screenSize()
             var caption = reply.say
+            var warned = false
             if (mode.acts && !canAct && !warnedHands) {
                 warnedHands = true
+                warned = true
                 caption += "\n\n" + getString(R.string.nexus_no_hands)
             }
             val action = reply.action
@@ -734,10 +790,13 @@ class ScreenGuideService : Service() {
             // che NEXUS decide da solo dopo, e sempre per quelle delicate.
             val asked = !automatic && effective == NexusMode.ASK && !reply.sensitive
             val waits = action != null && !asked && (effective == NexusMode.ASK || reply.sensitive)
+            // In silenzio il pop-up si apre solo se c'è qualcosa per l'utente: una domanda o
+            // il risultato (nessuna mossa), un sì da dare, la risposta a quello che ha detto.
+            val tell = !silent || action == null || waits || refine || warned || reply.sensitive
             shown.update {
                 it.copy(
-                    status = GuideStatus.IDLE,
-                    caption = caption,
+                    status = if (tell || action == null) GuideStatus.IDLE else GuideStatus.ACTING,
+                    caption = if (tell) caption else it.caption,
                     marks = reply.marks,
                     pending = if (waits && action != null) describe(action) else null,
                     sensitive = action != null && reply.sensitive,
@@ -746,20 +805,30 @@ class ScreenGuideService : Service() {
                     screenHeight = h,
                 )
             }
-            voice(reply.say)
+            if (tell) voice(reply.say)
             updateNotification()
             if (action == null) {
                 if (reply.done) step = 0
                 return@launch
             }
+            val chain = if (pace().chains) reply.then else emptyList()
             when {
                 asked || effective == NexusMode.AUTO && !reply.sensitive -> {
-                    // Un attimo per far vedere dove sta per toccare, poi tocca.
-                    delay(PREVIEW_MS)
-                    perform(action)
+                    // Piano: un attimo per far vedere dove sta per toccare. Veloce: tocca e basta.
+                    delay(
+                        when (pace()) {
+                            NexusPace.SLOW -> PREVIEW_MS
+                            NexusPace.NORMAL -> NORMAL_PREVIEW_MS
+                            NexusPace.FAST -> 0L
+                        },
+                    )
+                    perform(action, chain)
                 }
                 effective == NexusMode.AUTO && settings.nexusCountdown -> countdown(action)
-                else -> pendingAction = action
+                else -> {
+                    pendingAction = action
+                    pendingThen = chain
+                }
             }
         }
     }
@@ -770,6 +839,7 @@ class ScreenGuideService : Service() {
      */
     private suspend fun countdown(action: GuideAction) {
         pendingAction = action
+        pendingThen = emptyList()
         val move = describe(action)
         for (left in COUNTDOWN_S downTo 1) {
             overlay?.update { it.copy(pending = move, sensitive = true, countdown = left) }
@@ -811,7 +881,7 @@ class ScreenGuideService : Service() {
      * Una mossa sola, poi una nuova foto dello schermo e la decisione dopo.
      * Si ferma da solo dopo [MAX_STEPS] mosse per richiesta.
      */
-    private suspend fun perform(action: GuideAction) {
+    private suspend fun perform(action: GuideAction, then: List<GuideAction> = emptyList()) {
         val hands = NexusHands.instance
         if (hands == null) {
             overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.nexus_no_hands), pending = null, countdown = null) }
@@ -824,7 +894,7 @@ class ScreenGuideService : Service() {
             return
         }
         overlay?.update {
-            it.copy(status = GuideStatus.ACTING, note = describe(action) + " · " + getString(R.string.nexus_step, step))
+            it.copy(status = GuideStatus.ACTING, note = describe(action) + " · " + getString(R.string.nexus_step, step), step = step)
         }
         // I tasti di una tastiera o di un tastierino cambiano poco lo schermo: lì il freno non serve.
         val target = action.target
@@ -850,8 +920,89 @@ class ScreenGuideService : Service() {
             return
         }
         overlay?.update { it.copy(marks = emptyList()) }
-        delay(ACT_SETTLE_MS)
-        ask(ScreenGuide.continuation(action, goal), automatic = true)
+        // Le mosse già decise si fanno di fila: niente foto e niente modello in mezzo.
+        val done = arrayListOf(action)
+        var previous = action
+        for (planned in then) {
+            if (step >= MAX_STEPS) break
+            settle(previous)
+            val next = relocate(planned) ?: break
+            step++
+            overlay?.update {
+                it.copy(status = GuideStatus.ACTING, note = describe(next) + " · " + getString(R.string.nexus_step, step), step = step)
+            }
+            val missed = act(hands, next)
+            NexusLog.add("esito", (missed ?: "fatto: ${next.summary()}") + " (in catena)")
+            // Non è andata: decide il modello, guardando lo schermo com'è adesso.
+            if (missed != null) break
+            done += next
+            previous = next
+        }
+        settle(previous)
+        ask(ScreenGuide.continuation(done, goal), automatic = true)
+    }
+
+    /**
+     * L'elemento di una mossa in catena era nella foto di prima: dopo la mossa
+     * precedente può essersi spostato. Lo si ritrova per nome nello schermo di
+     * adesso; se non c'è più la catena si ferma. Scrivere senza il campo vuol
+     * dire scrivere in quello attivo, che di solito è proprio quello appena toccato.
+     */
+    private suspend fun relocate(action: GuideAction): GuideAction? {
+        val hands = NexusHands.instance ?: return null
+        val wanted = action.element?.let { id -> lastElements.firstOrNull { it.id == id } }
+        val needsPlace = action.type == ActType.TAP || action.type == ActType.LONG_PRESS
+        if (wanted == null) return if (needsPlace) null else action
+        val (w, h, _) = screenSize()
+        val snap = withContext(Dispatchers.Default) { runCatching { hands.snapshot(w, h) }.getOrNull() } ?: return null
+        val found = wanted.label.takeIf { it.isNotBlank() }?.let { label ->
+            snap.elements
+                .filter { it.label == label && it.role == wanted.role }
+                .minByOrNull { (it.centerX - wanted.centerX).let { d -> d * d } + (it.centerY - wanted.centerY).let { d -> d * d } }
+        }
+        if (found == null) {
+            return if (action.type == ActType.TYPE) action.copy(element = null, target = null) else null
+        }
+        elementNodes = snap.nodes
+        lastElements = snap.elements
+        return action.copy(element = found.id, target = found.asMark(text = action.label))
+    }
+
+    /**
+     * Aspetta che lo schermo smetta di cambiare dopo una mossa, invece di una
+     * pausa fissa: di solito bastano pochi decimi di secondo. Al ritmo lento
+     * resta la pausa lunga, per seguire con gli occhi.
+     */
+    private suspend fun settle(action: GuideAction) {
+        if (action.type == ActType.WAIT) return
+        val hands = NexusHands.instance
+        val pace = pace()
+        if (pace == NexusPace.SLOW || hands == null) {
+            delay(ACT_SETTLE_MS)
+            return
+        }
+        val big = action.type == ActType.OPEN_APP || action.type == ActType.APP_DRAWER ||
+            action.type == ActType.HOME || action.type == ActType.BACK
+        val least = when {
+            big -> BIG_SETTLE_MIN_MS
+            pace == NexusPace.FAST -> FAST_SETTLE_MIN_MS
+            else -> NORMAL_SETTLE_MIN_MS
+        }
+        val most = if (big) BIG_SETTLE_MAX_MS else SETTLE_MAX_MS
+        val started = SystemClock.uptimeMillis()
+        delay(least)
+        val (w, h, _) = screenSize()
+        var previous: Int? = null
+        var first = true
+        while (SystemClock.uptimeMillis() - started < most) {
+            val print = withContext(Dispatchers.Default) {
+                runCatching { ScreenElement.fingerprint(hands.snapshot(w, h).elements) }.getOrNull()
+            }
+            if (!first && print == previous) return
+            first = false
+            previous = print
+            delay(SETTLE_POLL_MS)
+        }
     }
 
     /** Esegue la mossa con le mani di NEXUS; null se è andata, altrimenti cosa dire. */
@@ -1160,6 +1311,14 @@ class ScreenGuideService : Service() {
         private const val DRAWER_FROM = 0.86f
         private const val DRAWER_TO = 0.30f
         private const val ANSWER_MS = 60_000L
+        private const val FAST_CAPTURE_MS = 120L
+        private const val NORMAL_PREVIEW_MS = 200L
+        private const val FAST_SETTLE_MIN_MS = 200L
+        private const val NORMAL_SETTLE_MIN_MS = 350L
+        private const val BIG_SETTLE_MIN_MS = 450L
+        private const val SETTLE_MAX_MS = 1600L
+        private const val BIG_SETTLE_MAX_MS = 2500L
+        private const val SETTLE_POLL_MS = 150L
 
         private val running = MutableStateFlow(false)
 

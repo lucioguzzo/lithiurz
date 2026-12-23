@@ -132,6 +132,8 @@ data class GuideUi(
     /** La misura dello schermo catturato, in pixel: i segni ci si riferiscono. */
     val screenWidth: Int = 0,
     val screenHeight: Int = 0,
+    /** Il passo del compito: si vede sulla G mentre NEXUS lavora in silenzio. */
+    val step: Int = 0,
 )
 
 /**
@@ -514,6 +516,20 @@ private fun Bubble(state: StateFlow<GuideUi>) {
                 }
             }
             GBotMark(size = 40.dp, nodes = 0, antenna = false)
+            // Il numero del passo: in silenzio è l'unico segno di dove è arrivato.
+            if (ui.step > 0 && (ui.status == GuideStatus.THINKING || ui.status == GuideStatus.ACTING)) {
+                Text(
+                    text = ui.step.toString(),
+                    color = GuideOverlay.INK,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = 4.dp, end = 4.dp)
+                        .background(GuideOverlay.LIME, CircleShape)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
             // Il puntino rosso: NEXUS ti sta ascoltando anche mentre lavora.
             if (ui.ear && ui.status != GuideStatus.LISTENING) {
                 Box(

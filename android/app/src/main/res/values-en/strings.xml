@@ -502,4 +502,20 @@
     <string name="nexus_tile_added">NEXUS is in Quick Settings</string>
     <string name="nexus_tile_manual">For Quick Settings: open the shade, tap the pencil (edit) and drag the NEXUS tile among the active ones.</string>
     <string name="nexus_anywhere_longpress">Long-pressing the GUZZOBOT icon also shows «NEXUS».</string>
+    <string name="nexus_pace_max">Already at full speed.</string>
+    <string name="nexus_pace_min">Already going slowly: I show you every step.</string>
+    <string name="nexus_pace_now_fast">Going fast.</string>
+    <string name="nexus_pace_now_normal">Normal pace: working quietly.</string>
+    <string name="nexus_pace_now_slow">Going slowly: I show you every step.</string>
+    <string name="nexus_pace">Pace</string>
+    <string name="nexus_pace_why">You can also change it by voice while it works: “faster”, “slow down”.</string>
+    <string name="nexus_pace_slow">Slow</string>
+    <string name="nexus_pace_slow_why">Shows every step in the pop-up and where it is about to tap. One move at a time.</string>
+    <string name="nexus_pace_normal">Normal</string>
+    <string name="nexus_pace_normal_why">Works quietly: the pop-up opens only for questions, confirmations and the result.</string>
+    <string name="nexus_pace_fast">Fast</string>
+    <string name="nexus_pace_fast_why">Quiet, with minimal pauses and several moves per turn when they are certain.</string>
+    <string name="guide_model_fast">fast</string>
+    <string name="guide_model_slow">slow: reasons at every step</string>
+    <string name="guide_model_speed_hint">NEXUS works best with a fast model that sees images (flash, mini, lite): it answers at every step.</string>
 </resources>

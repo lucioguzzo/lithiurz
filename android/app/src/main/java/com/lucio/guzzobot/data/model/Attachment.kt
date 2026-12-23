@@ -89,6 +89,37 @@ object ModelCapabilities {
 }
 
 /**
+ * Quanto è svelto un modello, dal nome. Per NEXUS conta più di tutto: a ogni
+ * passo aspetta il modello, e uno che «ragiona» può metterci parecchi secondi.
+ */
+enum class ModelSpeed {
+    FAST,
+    SLOW,
+    ;
+
+    companion object {
+        private val slowHints = listOf(
+            "thinking", "reasoner", "reasoning", "-think", "opus", "-pro", "pro-", "deepseek-r1", "-r1",
+            "qwq", "magistral", "deep-research", "fable",
+        )
+        private val openAiReasoning = Regex("""(^|/)o[134](-|$)""")
+        private val fastHints = listOf(
+            "flash", "lite", "mini", "nano", "haiku", "instant", "turbo", "small", "scout", "8b", "-fast", "gemma",
+        )
+
+        /** null se dal nome non si capisce. */
+        fun of(model: String): ModelSpeed? {
+            val m = model.lowercase()
+            return when {
+                (slowHints.any { m.contains(it) } || openAiReasoning.containsMatchIn(m)) && !m.contains("mini") -> SLOW
+                fastHints.any { m.contains(it) } -> FAST
+                else -> null
+            }
+        }
+    }
+}
+
+/**
  * Quando il modello in chat non vede le immagini, ne serve uno che le veda.
  * Invece di fermarsi e chiedere, si cerca fra i modelli già configurati:
  * prima nello stesso provider — stessa chiave, stesso costo — poi altrove.
