@@ -550,4 +550,24 @@ class ScreenGuideTest {
     fun `a musica avviata il compito e finito`() {
         assertTrue(ScreenGuide.system(NexusMode.AUTO).contains("riproduzione è avviata"))
     }
+
+    @Test
+    fun `la parola Nexus ha le sue varianti e la sensibilita cambia la soglia`() {
+        val kw = com.lucio.guzzobot.data.guide.WakeKeywords
+        val normal = kw.keywords("normal")
+        assertEquals(kw.variants.size, normal.split("/").size)
+        assertTrue(normal.split("/").all { it.endsWith("@NEXUS") && it.contains("#0.2") })
+        assertTrue(kw.threshold("high") < kw.threshold("normal"))
+        assertTrue(kw.threshold("low") > kw.threshold("normal"))
+        assertTrue(kw.variants.first() == "▁NE X US")
+    }
+
+    @Test
+    fun `i pezzi delle varianti esistono nel vocabolario del modello`() {
+        val tokens = java.io.File("src/main/assets/kws/tokens.txt").readLines()
+            .map { it.substringBeforeLast(' ') }.toSet()
+        com.lucio.guzzobot.data.guide.WakeKeywords.variants.forEach { variant ->
+            variant.split(' ').forEach { piece -> assertTrue("$piece non è nel vocabolario", piece in tokens) }
+        }
+    }
 }

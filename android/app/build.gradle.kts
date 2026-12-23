@@ -29,8 +29,8 @@ android {
         applicationId = "com.lucio.guzzobot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 55
-        versionName = "7.6.1"
+        versionCode = 56
+        versionName = "7.7"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         // -Pstandalone: una copia a parte, con dati suoi, che si installa
         // accanto a quella normale senza toccarla. Serve a provare una
@@ -93,10 +93,14 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // Le librerie del riconoscitore di «Nexus» pesano: compresse nell'APK, estratte all'installazione.
+        jniLibs.useLegacyPackaging = true
     }
 }
 
 dependencies {
+    // sherpa-onnx 2.0.4 (Apache 2.0), dalla release ufficiale, solo arm64-v8a: «Nexus» riconosciuto sul telefono.
+    implementation(files("libs/sherpa-onnx-2.0.4-arm64.aar"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)

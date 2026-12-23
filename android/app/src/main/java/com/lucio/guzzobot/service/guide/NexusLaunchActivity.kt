@@ -38,14 +38,46 @@ class NexusLaunchActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Arrivato dalla voce: «Ok Google, apri NEXUS» (l'icona NEXUS), il tasto o il
+     * gesto dell'assistente, la parola «Nexus». Allora il microfono si apre subito.
+     */
+    private val byVoice: Boolean
+        get() = intent.action == Intent.ACTION_MAIN || intent.action == Intent.ACTION_ASSIST ||
+            intent.action == Intent.ACTION_VOICE_COMMAND || intent.getBooleanExtra(EXTRA_LISTEN, false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lastCreatedAt = android.os.SystemClock.uptimeMillis()
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(WakeWordService.WAKE_NOTIFICATION_ID)
         if (savedInstanceState != null) return
+        val keyguard = getSystemService(android.app.KeyguardManager::class.java)
+        // Dalla schermata di blocco (o a schermo spento) prima si sblocca: NEXUS deve
+        // vedere e toccare le app, e sopra il blocco non può.
+        if (byVoice && keyguard?.isKeyguardLocked == true) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            }
+            keyguard.requestDismissKeyguard(
+                this,
+                object : android.app.KeyguardManager.KeyguardDismissCallback() {
+                    override fun onDismissSucceeded() = proceed()
+                    override fun onDismissCancelled() = finish()
+                    override fun onDismissError() = finish()
+                },
+            )
+            return
+        }
+        proceed()
+    }
+
+    private fun proceed() {
         if (ScreenGuideService.isRunning.value) {
-            if (intent.getBooleanExtra(EXTRA_TOGGLE, false)) {
-                ScreenGuideService.stop(this)
-            } else {
-                ScreenGuideService.talk(this)
+            when {
+                intent.getBooleanExtra(EXTRA_TOGGLE, false) -> ScreenGuideService.stop(this)
+                byVoice -> ScreenGuideService.listen(this)
+                else -> ScreenGuideService.talk(this)
             }
             finish()
             return
@@ -59,6 +91,7 @@ class NexusLaunchActivity : ComponentActivity() {
         if (!Settings.canDrawOverlays(this)) return openApp(R.string.nexus_launch_need_overlay)
         val container = app.container
         val settings = container.settingsStore.settings.first()
+        if (settings.nexusWake) WakeWordService.start(this)
         val secrets = container.secretStore
         val ready = { p: com.lucio.guzzobot.data.model.Provider -> secrets.hasKey(p.id) || !p.requiresKey }
         if (GuideSeats.pick(settings, ready) == null) return openApp(R.string.guide_no_model)
@@ -85,6 +118,12 @@ class NexusLaunchActivity : ComponentActivity() {
     private fun finishWhenRunning() {
         lifecycleScope.launch {
             withTimeoutOrNull(START_WAIT_MS) { ScreenGuideService.isRunning.first { it } }
+            // Chiamato a voce: il microfono si apre mentre questa finestra è ancora in primo piano.
+            if (byVoice && ScreenGuideService.isRunning.value) {
+                delay(LISTEN_DELAY_MS)
+                ScreenGuideService.listen(this@NexusLaunchActivity)
+                delay(LISTEN_DELAY_MS)
+            }
             finish()
             overridePendingTransitionCompat()
         }
@@ -106,14 +145,24 @@ class NexusLaunchActivity : ComponentActivity() {
     companion object {
         /** Dalla tendina: se è acceso, lo spegne. */
         const val EXTRA_TOGGLE = "toggle"
+
+        /** Chiamato a voce: appena acceso, NEXUS ascolta. */
+        const val EXTRA_LISTEN = "listen"
+        private const val LISTEN_DELAY_MS = 300L
+
+        /** L'ultima volta che questa finestra si è aperta: chi la lancia da dietro sa se è servito. */
+        @Volatile
+        var lastCreatedAt = 0L
+            private set
         const val ACTION_LAUNCH = "com.lucio.guzzobot.nexus.LAUNCH"
         private const val HANDS_WAIT_MS = 1500L
         private const val START_WAIT_MS = 3000L
 
-        fun intent(context: Context, toggle: Boolean = false): Intent =
+        fun intent(context: Context, toggle: Boolean = false, listen: Boolean = false): Intent =
             Intent(context, NexusLaunchActivity::class.java)
                 .setAction(ACTION_LAUNCH)
                 .putExtra(EXTRA_TOGGLE, toggle)
+                .putExtra(EXTRA_LISTEN, listen)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

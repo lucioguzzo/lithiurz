@@ -1,5 +1,8 @@
 package com.lucio.guzzobot
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import androidx.lifecycle.lifecycleScope
 import android.content.Intent
 import androidx.compose.runtime.LaunchedEffect
 import com.lucio.guzzobot.data.skills.AgentGift
@@ -31,6 +34,17 @@ import com.lucio.guzzobot.ui.theme.GuzzoBotTheme
 import com.lucio.guzzobot.data.model.ThemeMode
 
 class MainActivity : ComponentActivity() {
+
+    /** L'ascolto di «Nexus» riparte a ogni apertura: dopo un riavvio Android non lo lascia partire da solo. */
+    override fun onResume() {
+        super.onResume()
+        val app = application as GuzzoBotApp
+        if (!app.ready) return
+        lifecycleScope.launch {
+            val settings = app.container.settingsStore.settings.first()
+            if (settings.nexusWake) com.lucio.guzzobot.service.guide.WakeWordService.start(this@MainActivity)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -7,6 +7,32 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.7 — Chiamare NEXUS con la voce
+
+- **«Ok Google, apri NEXUS».** Tra le app c'è l'icona **NEXUS**, che accende
+  NEXUS e lo mette subito in ascolto. Si apre anche con un tocco.
+- **NEXUS come assistente del telefono.** Nella scheda di NEXUS il pulsante
+  «Rendi NEXUS l'assistente del telefono» apre le app predefinite: scegliendo
+  GUZZOBOT come assistente digitale, tenere premuto il tasto di accensione (o
+  fare il gesto dell'assistente) chiama NEXUS. Dalla schermata di blocco
+  chiede prima di sbloccare, perché NEXUS deve vedere e toccare le app.
+- **La parola «Nexus», anche a schermo spento (opzione).** Un riconoscitore
+  open source, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache
+  2.0) con il modello KWS zipformer gigaspeech da 3,3M parametri, ascolta
+  solo quella parola, tutto sul telefono e senza internet. Non mette in
+  pausa la musica. Quando lo sente, NEXUS si apre e ascolta; a telefono
+  bloccato accende lo schermo e chiede lo sblocco.
+  - Il modello è inglese: va detto marcando la x («nèk-sus»). Si possono
+    scegliere tre sensibilità.
+  - Costi: un po' di batteria, il pallino verde del microfono sempre acceso.
+    Conviene escludere GUZZOBOT dal risparmio energetico. Dopo un riavvio va
+    aperto GUZZOBOT una volta, perché Android non lascia partire il
+    microfono da solo.
+  - Quando NEXUS usa il microfono per ascoltare una frase, il riconoscitore
+    lo lascia libero e riprende subito dopo.
+  - Solo telefoni ARM a 64 bit: le librerie sono solo per arm64-v8a, per
+    contenere il peso dell'APK.
+
 ## Novità della 7.6.1 — NEXUS non interrompe la musica
 
 - Il riconoscimento vocale di Android, ogni volta che apre il microfono,

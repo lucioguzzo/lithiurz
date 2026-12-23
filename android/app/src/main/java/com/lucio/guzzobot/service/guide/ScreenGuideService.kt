@@ -179,12 +179,14 @@ class ScreenGuideService : Service() {
                 }
                 heard(text)
                 reopenEar()
+                syncEar()
             }
         }
         scope.launch {
             listener.failed.collect { message ->
                 if (!conversing) {
                     overlay?.update { it.copy(status = GuideStatus.IDLE, caption = message) }
+                    syncEar()
                     return@collect
                 }
                 overlay?.update { it.copy(hearing = "") }
@@ -216,6 +218,7 @@ class ScreenGuideService : Service() {
         when (intent?.action) {
             ACTION_START -> start(intent)
             ACTION_TALK -> tap()
+            ACTION_LISTEN -> listenIfIdle()
             ACTION_STOP -> stopSelf()
         }
         return START_NOT_STICKY
@@ -354,6 +357,24 @@ class ScreenGuideService : Service() {
         }
     }
 
+    /**
+     * Chiamato a voce («Nexus», «Ok Google, apri NEXUS», il tasto dell'assistente):
+     * come toccare la G, ma senza fermare un lavoro in corso.
+     */
+    private fun listenIfIdle() {
+        val status = overlay?.ui?.value?.status ?: return
+        if (status == GuideStatus.IDLE || status == GuideStatus.SPEAKING) {
+            turn?.cancel()
+            listen()
+        }
+    }
+
+    /** Il microfono di NEXUS è in uso: chi ascolta «Nexus» in sottofondo lo lascia libero. */
+    private fun syncEar() {
+        val ui = overlay?.ui?.value
+        earActive.value = ui != null && ((conversing && !musicHold) || ui.status == GuideStatus.LISTENING)
+    }
+
     private fun listen() {
         speaker.stop()
         // Senza riconoscimento vocale (o senza microfono) si scrive.
@@ -383,6 +404,7 @@ class ScreenGuideService : Service() {
             )
         }
         openEar()
+        syncEar()
     }
 
     private fun openEar() {
@@ -408,6 +430,7 @@ class ScreenGuideService : Service() {
         musicHold = true
         earJob?.cancel()
         listener.stop()
+        syncEar()
         NexusLog.add("microfono", "in pausa: c'è musica, non la interrompo")
         val hint = getString(R.string.nexus_music_hold)
         overlay?.update {
@@ -424,6 +447,7 @@ class ScreenGuideService : Service() {
                 delay(MUSIC_POLL_MS)
                 if (music.stopped()) {
                     musicHold = false
+                    syncEar()
                     NexusLog.add("microfono", "la musica è finita: ascolto di nuovo")
                     overlay?.update { it.copy(ear = true, note = if (it.note == hint) "" else it.note) }
                     reopenEar()
@@ -462,6 +486,7 @@ class ScreenGuideService : Service() {
     private fun mute(message: String? = null) {
         conversing = false
         musicHold = false
+        earActive.value = false
         earJob?.cancel()
         listener.stop()
         overlay?.update {
@@ -1327,6 +1352,7 @@ class ScreenGuideService : Service() {
 
     override fun onDestroy() {
         running.value = false
+        earActive.value = false
         refreshTile(this)
         turn?.cancel()
         followUp?.cancel()
@@ -1348,6 +1374,7 @@ class ScreenGuideService : Service() {
     companion object {
         const val ACTION_START = "com.lucio.guzzobot.guide.START"
         const val ACTION_TALK = "com.lucio.guzzobot.guide.TALK"
+        const val ACTION_LISTEN = "com.lucio.guzzobot.guide.LISTEN"
         const val ACTION_STOP = "com.lucio.guzzobot.guide.STOP"
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"
@@ -1391,6 +1418,9 @@ class ScreenGuideService : Service() {
         /** Se NEXUS è acceso: la sua scheda nell'app lo mostra. */
         val isRunning: StateFlow<Boolean> = running
 
+        /** NEXUS sta usando il microfono (ascolto continuo o una frase). */
+        val earActive = MutableStateFlow(false)
+
         /** Dopo il consenso alla cattura: ogni consenso vale una volta sola. */
         fun start(context: Context, resultCode: Int, data: Intent) {
             val intent = Intent(context, ScreenGuideService::class.java)
@@ -1411,6 +1441,11 @@ class ScreenGuideService : Service() {
         /** Come toccare la G: NEXUS si mette in ascolto. */
         fun talk(context: Context) {
             context.startService(Intent(context, ScreenGuideService::class.java).setAction(ACTION_TALK))
+        }
+
+        /** Chiamato a voce: si mette in ascolto se non sta già lavorando. */
+        fun listen(context: Context) {
+            context.startService(Intent(context, ScreenGuideService::class.java).setAction(ACTION_LISTEN))
         }
 
         fun stop(context: Context) {

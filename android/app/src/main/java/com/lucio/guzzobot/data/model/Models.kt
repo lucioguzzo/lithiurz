@@ -436,6 +436,10 @@ data class AppSettings(
     val nexusCountdown: Boolean = false,
     /** Il ritmo di NEXUS: "slow" mostra ogni passo, "normal" lavora in silenzio, "fast" anche senza pause. */
     val nexusPace: String = "fast",
+    /** Ascolta la parola «Nexus» sempre, anche a schermo spento (sherpa-onnx, sul telefono). */
+    val nexusWake: Boolean = false,
+    /** Quanto è facile svegliarlo: "low", "normal", "high". */
+    val nexusWakeSensitivity: String = "normal",
 ) {
     val activeProvider: Provider?
         get() = providers.firstOrNull { it.id == activeProviderId } ?: providers.firstOrNull()

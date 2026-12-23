@@ -519,4 +519,24 @@
     <string name="guide_model_slow">slow: reasons at every step</string>
     <string name="guide_model_speed_hint">NEXUS works best with a fast model that sees images (flash, mini, lite): it answers at every step.</string>
     <string name="nexus_music_hold">Music is playing: I stop listening so I don\'t interrupt it. Tap the G to talk to me.</string>
+    <string name="nexus_wake_channel">NEXUS: listening for “Nexus”</string>
+    <string name="nexus_wake_channel_alert">NEXUS: called by voice</string>
+    <string name="nexus_wake_tap">You called me: tap to talk.</string>
+    <string name="nexus_wake_running">Say “Nexus” to call me</string>
+    <string name="nexus_wake_running_text">I only listen for the word, here on the phone: no audio leaves the phone.</string>
+    <string name="nexus_wake_off">Turn off</string>
+    <string name="nexus_voice_title">Call it by voice</string>
+    <string name="nexus_voice_google">Say “Ok Google, open NEXUS”: the NEXUS icon among your apps starts it listening right away.</string>
+    <string name="nexus_assistant_button">Make NEXUS the phone assistant</string>
+    <string name="nexus_assistant_why">Pick GUZZOBOT as “Digital assistant app”. Then holding the power button (or the assistant gesture) makes NEXUS listen, also from the lock screen after unlocking.</string>
+    <string name="nexus_assistant_ok">NEXUS is the phone assistant: hold the power button to call it.</string>
+    <string name="nexus_wake">Listen for “Nexus” even with the screen off</string>
+    <string name="nexus_wake_why">Recognition runs on the phone, offline, and does not stop music. It uses a little battery and the green mic dot stays on. The model is English: say “Nexus” with a clear x.</string>
+    <string name="nexus_wake_needs">Needs the microphone and “Display over other apps” (above).</string>
+    <string name="nexus_wake_unsupported">Word listening is not available on this phone: it needs a 64-bit (ARM) processor.</string>
+    <string name="nexus_wake_low">Low sensitivity: fewer false alarms</string>
+    <string name="nexus_wake_normal">Normal sensitivity</string>
+    <string name="nexus_wake_high">High sensitivity: hears you from further away, more false alarms</string>
+    <string name="nexus_wake_battery">Exclude GUZZOBOT from battery saving</string>
+    <string name="nexus_wake_battery_why">Otherwise the phone may stop listening when it is in your pocket. After a reboot, open GUZZOBOT once to turn it back on.</string>
 </resources>

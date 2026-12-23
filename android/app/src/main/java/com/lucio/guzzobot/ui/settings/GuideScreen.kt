@@ -75,6 +75,7 @@ import com.lucio.guzzobot.service.guide.ShizukuUnlock
 import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 import com.lucio.guzzobot.service.guide.ScreenGuideService
+import com.lucio.guzzobot.service.guide.WakeWordService
 import com.lucio.guzzobot.ui.chat.ChatViewModel
 import com.lucio.guzzobot.ui.components.GBotMark
 
@@ -92,6 +93,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
     var overlayOk by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var micOk by remember { mutableStateOf(micGranted(context)) }
     var handsOk by remember { mutableStateOf(NexusHands.isEnabled(context)) }
+    var assistant by remember { mutableStateOf(isAssistant(context)) }
     var shizuku by remember { mutableStateOf(ShizukuUnlock.state(context)) }
     var unlocking by remember { mutableStateOf(false) }
     var unlockError by remember { mutableStateOf<String?>(null) }
@@ -125,6 +127,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 overlayOk = Settings.canDrawOverlays(context)
                 micOk = micGranted(context)
                 handsOk = NexusHands.isEnabled(context)
+                assistant = isAssistant(context)
                 shizuku = ShizukuUnlock.state(context)
             }
         }
@@ -393,6 +396,117 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                     )
                 }
                 Switch(checked = settings.nexusListen, onCheckedChange = { viewModel.setNexusListen(it) })
+            }
+
+            // Chiamarlo con la voce: da Google, dal tasto dell'assistente, o con la parola «Nexus».
+            Text(
+                text = stringResource(R.string.nexus_voice_title),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 24.dp),
+            )
+            Text(
+                text = stringResource(R.string.nexus_voice_google),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (assistant) {
+                Text(
+                    text = stringResource(R.string.nexus_assistant_ok),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            } else {
+                OutlinedButton(
+                    onClick = { openAssistantSettings(context) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                ) { Text(stringResource(R.string.nexus_assistant_button)) }
+                Text(
+                    text = stringResource(R.string.nexus_assistant_why),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val wakeState by WakeWordService.status.collectAsStateWithLifecycle()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 14.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.nexus_wake), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = stringResource(R.string.nexus_wake_why),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.nexusWake,
+                    enabled = overlayOk && micOk,
+                    onCheckedChange = { on ->
+                        viewModel.setNexusWake(on)
+                        if (on) WakeWordService.start(context) else WakeWordService.stop(context)
+                    },
+                )
+            }
+            if (!overlayOk || !micOk) {
+                Text(
+                    text = stringResource(R.string.nexus_wake_needs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (wakeState == WakeWordService.State.UNSUPPORTED) {
+                Text(
+                    text = stringResource(R.string.nexus_wake_unsupported),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (settings.nexusWake) {
+                listOf(
+                    "low" to R.string.nexus_wake_low,
+                    "normal" to R.string.nexus_wake_normal,
+                    "high" to R.string.nexus_wake_high,
+                ).forEach { (key, label) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                viewModel.setNexusWakeSensitivity(key)
+                                restartWake(context)
+                            }
+                            .padding(start = 12.dp),
+                    ) {
+                        RadioButton(
+                            selected = settings.nexusWakeSensitivity == key,
+                            onClick = {
+                                viewModel.setNexusWakeSensitivity(key)
+                                restartWake(context)
+                            },
+                        )
+                        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.padding(top = 6.dp),
+                ) { Text(stringResource(R.string.nexus_wake_battery)) }
+                Text(
+                    text = stringResource(R.string.nexus_wake_battery_why),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             Text(
@@ -750,4 +864,29 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.activity()
     else -> null
+}
+
+/** GUZZOBOT è l'assistente del telefono (tasto di accensione tenuto premuto, gesto dall'angolo). */
+private fun isAssistant(context: android.content.Context): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return false
+    val roles = context.getSystemService(android.app.role.RoleManager::class.java) ?: return false
+    return runCatching { roles.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT) }.getOrDefault(false)
+}
+
+/** L'assistente non si può chiedere con un permesso: lo sceglie l'utente nelle app predefinite. */
+private fun openAssistantSettings(context: android.content.Context) {
+    val tries = listOf(
+        Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS),
+    )
+    tries.firstOrNull { intent ->
+        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
+}
+
+/** La sensibilità vale dalla prossima accensione dell'ascolto: lo si riaccende. */
+private fun restartWake(context: android.content.Context) {
+    WakeWordService.stop(context)
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ WakeWordService.start(context) }, 600)
 }

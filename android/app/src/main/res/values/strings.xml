@@ -521,4 +521,24 @@
     <string name="guide_model_slow">lento: ragiona a ogni passo</string>
     <string name="guide_model_speed_hint">Per NEXUS conviene un modello veloce che veda le immagini (flash, mini, lite): risponde a ogni passo.</string>
     <string name="nexus_music_hold">C\'è musica: non ti ascolto per non interromperla. Tocca la G per parlarmi.</string>
+    <string name="nexus_wake_channel">NEXUS: ascolto della parola «Nexus»</string>
+    <string name="nexus_wake_channel_alert">NEXUS: chiamato a voce</string>
+    <string name="nexus_wake_tap">Mi hai chiamato: tocca per parlarmi.</string>
+    <string name="nexus_wake_running">Di\' «Nexus» per chiamarmi</string>
+    <string name="nexus_wake_running_text">Ascolto solo la parola, qui sul telefono: nessun audio esce dal telefono.</string>
+    <string name="nexus_wake_off">Spegni</string>
+    <string name="nexus_voice_title">Chiamalo con la voce</string>
+    <string name="nexus_voice_google">Di\' «Ok Google, apri NEXUS»: tra le app c\'è l\'icona NEXUS, che lo mette subito in ascolto.</string>
+    <string name="nexus_assistant_button">Rendi NEXUS l\'assistente del telefono</string>
+    <string name="nexus_assistant_why">Scegli GUZZOBOT come «App assistente digitale». Poi, tenendo premuto il tasto di accensione (o col gesto dell\'assistente), NEXUS ti ascolta, anche dalla schermata di blocco dopo lo sblocco.</string>
+    <string name="nexus_assistant_ok">NEXUS è l\'assistente del telefono: tieni premuto il tasto di accensione per chiamarlo.</string>
+    <string name="nexus_wake">Ascolta «Nexus» anche a schermo spento</string>
+    <string name="nexus_wake_why">Il riconoscimento gira sul telefono, senza internet, e non ferma la musica. Consuma un po\' di batteria e il pallino verde del microfono resta acceso. Il modello è inglese: di\' «Nexus» marcando la x, «nèk-sus».</string>
+    <string name="nexus_wake_needs">Servono il microfono e «Mostra sopra le altre app» (qui sopra).</string>
+    <string name="nexus_wake_unsupported">Su questo telefono l\'ascolto della parola non è disponibile: serve un processore a 64 bit (ARM).</string>
+    <string name="nexus_wake_low">Sensibilità bassa: meno falsi allarmi</string>
+    <string name="nexus_wake_normal">Sensibilità normale</string>
+    <string name="nexus_wake_high">Sensibilità alta: lo senti anche da lontano, più falsi allarmi</string>
+    <string name="nexus_wake_battery">Escludi GUZZOBOT dal risparmio energetico</string>
+    <string name="nexus_wake_battery_why">Altrimenti il telefono può chiudere l\'ascolto quando è in tasca. Dopo un riavvio, apri GUZZOBOT una volta per riaccenderlo.</string>
 </resources>
