@@ -6,6 +6,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -13,12 +14,15 @@ import kotlinx.serialization.json.JsonObject
 import com.lucio.guzzobot.data.usage.Usage
 import com.lucio.guzzobot.data.usage.UsageMeter
 import com.lucio.guzzobot.data.usage.currentUsageTag
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -258,7 +262,9 @@ class ChatApi(private val json: Json) {
             .post(json.encodeToString(payload).toRequestBody(JSON_MEDIA))
             .build()
         val (text, usage) = retrying {
-            client.newCall(request).execute().use { response ->
+            // Se chi ha chiesto si ferma (la G di NEXUS, lo stop in chat) la chiamata si
+            // chiude subito: niente attesa a vuoto e niente risposta pagata e buttata.
+            client.newCall(request).await().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     throw ApiException(errorMessage(response.code, body), response.code)
@@ -465,7 +471,23 @@ class ChatApi(private val json: Json) {
      * lascia passare l'errore, con un messaggio che dice cosa è successo
      * invece del JSON del provider.
      */
-    private suspend fun <T> retrying(block: () -> T): T {
+    /** [Call.execute] che si può annullare: annullando la coroutine si chiude anche la connessione. */
+    private suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!continuation.isCancelled) continuation.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resume(response) { response.close() }
+                }
+            },
+        )
+    }
+
+    private suspend fun <T> retrying(block: suspend () -> T): T {
         var attempt = 0
         while (true) {
             try {

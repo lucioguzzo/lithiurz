@@ -24,10 +24,15 @@ object QuickCommands {
             .forEach { put(it, Quick.HOME) }
         listOf("indietro", "torna indietro", "vai indietro", "back", "go back")
             .forEach { put(it, Quick.BACK) }
-        listOf("scorri giu", "scorri in giu", "scorri verso il basso", "giu", "scendi", "vai giu", "scroll down", "scroll")
-            .forEach { put(it, Quick.SCROLL_DOWN) }
-        listOf("scorri su", "scorri in su", "scorri verso l alto", "sali", "vai su", "torna su", "scroll up")
-            .forEach { put(it, Quick.SCROLL_UP) }
+        listOf(
+            "scorri giu", "scorri in giu", "scorri verso il basso", "giu", "scendi", "vai giu", "scroll down", "scroll",
+            "scorri", "scrolla", "scrolla giu", "scrolla in giu", "scrolla verso il basso", "scorri le app",
+            "scrolla le app", "scorri la pagina", "scrolla la pagina", "scorri la lista", "scrolla la lista",
+        ).forEach { put(it, Quick.SCROLL_DOWN) }
+        listOf(
+            "scorri su", "scorri in su", "scorri verso l alto", "sali", "vai su", "torna su", "scroll up",
+            "scrolla su", "scrolla in su", "scrolla verso l alto",
+        ).forEach { put(it, Quick.SCROLL_UP) }
     }
 
     private val fillers = listOf("nexus", "per favore", "perfavore", "grazie", "please", "ok", "dai")
@@ -41,6 +46,18 @@ object QuickCommands {
 
     /** «No», «lo faccio io»: la mossa in attesa si lascia all'utente. */
     private val no = setOf("no", "no grazie", "lascia", "lascia stare", "lo faccio io", "faccio io", "non farlo", "nope", "i ll do it")
+
+    /**
+     * «Ho capito», «grazie», «perfetto»: a lavoro finito chiudono il discorso.
+     * Non sono una richiesta, e mandarle al modello costa solo una risposta in più.
+     */
+    private val thanks = setOf(
+        "grazie", "grazie mille", "ho capito", "capito", "ok", "okay", "ok grazie", "va bene", "va bene grazie",
+        "perfetto", "perfetto grazie", "bene", "benissimo", "ottimo", "bravo", "bravissimo", "fantastico",
+        "d accordo", "ricevuto", "ok ho capito", "si ho capito", "thanks", "thank you", "got it", "great", "perfect",
+    )
+
+    fun isThanks(text: String): Boolean = normalize(text).let { it in thanks || strip(it) in thanks }
 
     fun isYes(text: String): Boolean = normalize(text).let { it in yes || strip(it) in yes }
 
@@ -91,11 +108,30 @@ object WakeWord {
             """(?:nexus|nexsus|nexuss|neksus|nexos?|nexis|nexxus|lexus|next\s?us|ne\s?xus|nex)\b""",
     )
 
-    fun calls(text: String): Boolean {
-        val t = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
-            .replace(Regex("""\p{M}+"""), "")
-            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
-            .trim()
-        return pattern.containsMatchIn(t)
+    fun calls(text: String): Boolean = pattern.containsMatchIn(normalize(text))
+
+    /** «Nexus» da solo (o «Ehi Nexus»): lo si chiama, e la richiesta arriva subito dopo. */
+    fun only(text: String): Boolean {
+        val t = normalize(text)
+        return pattern.find(t)?.let { it.range.last + 1 == t.length } == true
     }
+
+    /** «Nexus, ho capito» → «ho capito»: il nome serve a chiamarlo, non è parte della richiesta. */
+    fun strip(text: String): String {
+        val words = text.trim().split(Regex("""\s+"""))
+        // Si tolgono le prime parole finché formano ancora la chiamata («Ehi», «Nexus», «Next us»).
+        for (n in minOf(3, words.size) downTo 1) {
+            val head = words.take(n).joinToString(" ")
+            if (only(head)) {
+                val rest = words.drop(n).joinToString(" ").trimStart(',', '.', '!', ':', ';', ' ')
+                return rest.ifBlank { text.trim() }
+            }
+        }
+        return text.trim()
+    }
+
+    private fun normalize(text: String) = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
+        .replace(Regex("""\p{M}+"""), "")
+        .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+        .trim()
 }

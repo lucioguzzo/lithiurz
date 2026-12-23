@@ -5,6 +5,7 @@ import com.lucio.guzzobot.data.remote.ChatApi
 import com.lucio.guzzobot.data.remote.Content
 import com.lucio.guzzobot.data.remote.StreamEvent
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -141,5 +142,31 @@ class ChatApiStreamTest {
         val failure = runCatching { collect() }.exceptionOrNull()
         assertTrue(failure?.message.orEmpty().contains("Invalid API key"))
         assertTrue(failure?.message.orEmpty().contains("Chiave API non valida"))
+    }
+
+    private suspend fun complete(): String = api.complete(
+        baseUrl = server.url("/v1").toString(),
+        apiKey = "k",
+        model = "m",
+        messages = listOf(ApiMessage("user", Content.text("ciao"))),
+    )
+
+    @Test
+    fun `una risposta intera arriva come prima`() = kotlinx.coroutines.runBlocking {
+        server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":" fatto "}}]}"""))
+        assertEquals("fatto", complete())
+    }
+
+    @Test
+    fun `fermando chi aspetta si chiude subito anche la chiamata`() = kotlinx.coroutines.runBlocking {
+        // Il server non risponde mai (come una rete bloccata): annullando, non lo si aspetta.
+        server.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
+        val started = System.currentTimeMillis()
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { complete() }
+        kotlinx.coroutines.delay(300)
+        job.cancel()
+        job.join()
+        assertTrue(job.isCancelled)
+        assertTrue("ha aspettato il server", System.currentTimeMillis() - started < 5_000)
     }
 }

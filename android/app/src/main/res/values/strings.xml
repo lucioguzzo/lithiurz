@@ -475,6 +475,10 @@
     <string name="nexus_listen_why">Dopo il primo tocco della G il microfono resta aperto anche mentre NEXUS lavora: gli dici «stop», «sì», «la seconda foto» o «usa Effetti» senza toccare niente. Quando ha finito, per un compito nuovo comincia con «Nexus…» (o tocca la G): così non risponde a chi parla nella stanza. Il puntino rosso sulla G vuol dire che ti sente; si mette in pausa dopo due minuti senza niente da fare.</string>
     <string name="nexus_listening_on">Ti ascolto. Parlami quando vuoi, anche mentre lavoro.</string>
     <string name="nexus_ear_off">Microfono spento: tocca la G per parlarmi.</string>
+    <string name="nexus_called">Dimmi.</string>
+    <string name="nexus_welcome">Bene! Chiamami quando ti serve: «Nexus, …».</string>
+    <string name="nexus_offline">Sono senza internet: il modello non mi risponde. Intanto posso fare i comandi veloci: «indietro», «home», «scorri giù», «scorri su», «stop».</string>
+    <string name="nexus_timeout">Il modello non ha risposto in tempo (rete lenta o servizio occupato). Riprova tra poco.</string>
     <string name="nexus_ear_paused">Microfono in pausa: tocca la G quando vuoi parlarmi.</string>
     <string name="nexus_say_yes">oppure di\' «sì» o «no»</string>
     <string name="nexus_log_title">Ultimi passi di NEXUS (%1$d)</string>

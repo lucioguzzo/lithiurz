@@ -7,6 +7,24 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.5.1 — NEXUS capisce quando lo chiami e basta
+
+- **«Nexus» da solo lo chiama e basta.** Prima la parola sola andava al
+  modello, che ripeteva l'ultima risposta. Ora NEXUS scrive «Dimmi.» e aspetta
+  la richiesta nella frase successiva. Il nome si toglie anche dalle richieste:
+  «Nexus, apri WhatsApp» arriva al modello come «apri WhatsApp».
+- **«Ho capito», «grazie», «perfetto» chiudono il discorso** a lavoro finito,
+  senza chiamare il modello e senza spendere niente.
+- **Senza internet lo dice in chiaro.** Al posto di «Unable to resolve host…»
+  spiega che è offline e che i comandi veloci funzionano lo stesso. Se il
+  telefono non ha rete non scatta neanche la foto dello schermo.
+- **«Scrolla» è un comando veloce**, come «scorri giù» e «scorri su»: va
+  senza modello e quindi anche offline.
+- **La G ferma davvero.** Fermando NEXUS mentre aspetta il modello, la chiamata
+  si chiude subito. Prima continuava in sottofondo e il suo errore («timeout»)
+  compariva un minuto dopo. Lo stesso vale per Il Consiglio, la verifica e le
+  altre risposte non in streaming: se le interrompi si chiudono subito.
+
 ## Novità della 7.5 — NEXUS senza aprire GUZZOBOT
 
 - **Un'icona tutta sua sulla schermata Home**, un **riquadro nella tendina**

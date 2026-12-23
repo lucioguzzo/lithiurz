@@ -367,4 +367,25 @@ class ScreenGuideTest {
         listOf("grande solo per un compleanno", "sono un orologio", "mamma mamma", "programmi", "posso passare di qua ok", "il nexus del problema")
             .forEach { assertFalse(it, com.lucio.guzzobot.data.guide.WakeWord.calls(it)) }
     }
+
+    @Test
+    fun `«Nexus» da solo chiama, e il nome si toglie dalla richiesta`() {
+        val wake = com.lucio.guzzobot.data.guide.WakeWord
+        listOf("Nexus", "nexus.", "Ehi Nexus", "Ciao, Nexus!", "Next us").forEach { assertTrue(it, wake.only(it)) }
+        listOf("Nexus ho capito", "Nexus apri WhatsApp", "mamma").forEach { assertFalse(it, wake.only(it)) }
+        assertEquals("ho capito", wake.strip("Nexus ho capito"))
+        assertEquals("apri WhatsApp", wake.strip("Ehi Nexus, apri WhatsApp"))
+        assertEquals("apri Snapseed", wake.strip("Next us apri Snapseed"))
+        assertEquals("apri Snapseed", wake.strip("apri Snapseed"))
+        assertEquals("Nexus", wake.strip("Nexus"))
+    }
+
+    @Test
+    fun `«ho capito» e «grazie» chiudono il discorso, «scrolla» scorre senza modello`() {
+        listOf("ho capito", "Nexus ho capito", "Grazie!", "perfetto grazie", "ok").forEach { assertTrue(it, QuickCommands.isThanks(it)) }
+        listOf("il primo", "apri WhatsApp", "ho capito male, riprova").forEach { assertFalse(it, QuickCommands.isThanks(it)) }
+        listOf("scrolla le app", "Nexus scrolla", "scorri le app", "scrolla giù")
+            .forEach { assertEquals(it, Quick.SCROLL_DOWN, QuickCommands.match(it)) }
+        assertEquals(Quick.SCROLL_UP, QuickCommands.match("scrolla su"))
+    }
 }

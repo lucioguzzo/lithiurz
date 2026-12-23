@@ -473,6 +473,10 @@
     <string name="nexus_listen_why">After the first tap on the G the microphone stays open while NEXUS works: say «stop», «yes», «the second photo» or «use Looks» without touching anything. When it\'s done, start a new task with «Nexus…» (or tap the G), so it doesn\'t answer other people in the room. The red dot on the G means it can hear you; it pauses after two minutes with nothing to do.</string>
     <string name="nexus_listening_on">I\'m listening. Talk to me whenever you like, even while I work.</string>
     <string name="nexus_ear_off">Microphone off: tap the G to talk to me.</string>
+    <string name="nexus_called">Go ahead.</string>
+    <string name="nexus_welcome">Great! Call me when you need me: «Nexus, …».</string>
+    <string name="nexus_offline">I\'m offline: the model can\'t answer me. Meanwhile I can still do the quick commands: «back», «home», «scroll down», «scroll up», «stop».</string>
+    <string name="nexus_timeout">The model didn\'t answer in time (slow network or busy service). Try again shortly.</string>
     <string name="nexus_ear_paused">Microphone paused: tap the G when you want to talk.</string>
     <string name="nexus_say_yes">or say «yes» or «no»</string>
     <string name="nexus_log_title">NEXUS recent steps (%1$d)</string>

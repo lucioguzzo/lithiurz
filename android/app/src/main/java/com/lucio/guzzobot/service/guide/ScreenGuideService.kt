@@ -12,6 +12,8 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.media.projection.MediaProjection
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
@@ -54,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -431,7 +434,7 @@ class ScreenGuideService : Service() {
             !(pendingAction != null && (QuickCommands.isYes(text) || QuickCommands.isNo(text))) &&
             !WakeWord.calls(text)
         ) {
-            NexusLog.add("ignorato", "$text (non rivolto a NEXUS: inizia con «Nexus»)")
+            NexusLog.add("ignorato", "$text (non rivolto a NEXUS: non inizia con «Nexus»)")
             return
         }
         NexusLog.add(if (typed) "scritto" else "sentito", text)
@@ -439,6 +442,23 @@ class ScreenGuideService : Service() {
         if (pendingAction != null) {
             if (QuickCommands.isYes(text)) return confirm()
             if (QuickCommands.isNo(text)) return decline()
+        }
+        // «Nexus» e basta: lo si è chiamato, la richiesta arriva nella frase dopo.
+        // Mandarlo al modello gli farebbe solo ripetere l'ultima risposta.
+        if (WakeWord.only(text)) {
+            calledUntil = SystemClock.uptimeMillis() + CALLED_MS
+            NexusLog.add("chiamato", "aspetto la richiesta")
+            if (turn?.isActive != true) {
+                overlay?.update { it.copy(caption = getString(R.string.nexus_called), marks = emptyList(), note = "") }
+            }
+            return
+        }
+        // «Ho capito», «grazie»: a lavoro finito chiudono il discorso, non sono richieste.
+        if (QuickCommands.isThanks(text) && turn?.isActive != true && pendingAction == null && !awaitingAnswer()) {
+            calledUntil = 0L
+            NexusLog.add("chiuso", "nessuna richiesta")
+            overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.nexus_welcome), marks = emptyList(), note = "") }
+            return
         }
         when (val quick = QuickCommands.match(text)) {
             Quick.STOP -> {
@@ -479,9 +499,13 @@ class ScreenGuideService : Service() {
                     overlay?.update { it.copy(status = GuideStatus.IDLE, caption = failure ?: describe(action)) }
                 }
             }
-            null -> request(text, typed)
+            null -> request(WakeWord.strip(text), typed)
         }
     }
+
+    /** NEXUS ha fatto una domanda (o ha lasciato il compito a metà) e aspetta la risposta. */
+    private fun awaitingAnswer(): Boolean =
+        last?.done == false && goal.isNotBlank() && SystemClock.uptimeMillis() - lastAskAt < ANSWER_MS
 
     /**
      * Una frase nuova dell'utente. Se NEXUS è a metà di un compito (sta
@@ -496,8 +520,7 @@ class ScreenGuideService : Service() {
     private fun listening(): Boolean {
         val now = SystemClock.uptimeMillis()
         val asked = last?.let { !it.done && it.say.trim().endsWith("?") } == true && now - lastAskAt < ANSWER_MS
-        return now < calledUntil || turn?.isActive == true || pendingAction != null || asked ||
-            (last?.done == false && goal.isNotBlank() && now - lastAskAt < ANSWER_MS)
+        return now < calledUntil || turn?.isActive == true || pendingAction != null || asked || awaitingAnswer()
     }
 
     private fun request(text: String, typed: Boolean) {
@@ -563,6 +586,13 @@ class ScreenGuideService : Service() {
                 say(getString(R.string.guide_no_model))
                 return@launch
             }
+            // Senza rete il modello non risponde: lo si dice subito, invece di aspettare
+            // che la chiamata fallisca. I comandi veloci invece funzionano lo stesso.
+            if (!online()) {
+                NexusLog.add("errore", "nessuna connessione a internet")
+                say(getString(R.string.nexus_offline))
+                return@launch
+            }
             shown.update {
                 it.copy(
                     status = GuideStatus.THINKING,
@@ -623,10 +653,14 @@ class ScreenGuideService : Service() {
                 withContext(tag) { guide.ask(seat, prompt, image, history, mode = effective, elements = elements) }
             }.getOrElse { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
+                // Fermato con la G mentre la rete era bloccata: l'errore della chiamata
+                // annullata arriva dopo, e non va mostrato come se fosse nuovo.
+                if (!isActive) return@launch
                 NexusLog.add("errore", error.message ?: error.javaClass.simpleName)
-                say(getString(R.string.guide_failed, (error.message ?: error.javaClass.simpleName).take(160)))
+                say(failure(error))
                 return@launch
             }
+            if (!isActive) return@launch
             last = reply
             lastAskAt = SystemClock.uptimeMillis()
             NexusLog.add("modello", "(${effective.key}, ${elements.size} elementi) " + reply.raw.ifBlank { reply.say })
@@ -893,6 +927,20 @@ class ScreenGuideService : Service() {
         ActType.HOME -> getString(R.string.nexus_act_home)
         ActType.OPEN_APP -> getString(R.string.nexus_act_open, action.app)
         ActType.WAIT -> getString(R.string.nexus_act_wait)
+    }
+
+    /** Il motivo di un errore detto come lo direbbe una persona, non come lo scrive Java. */
+    private fun failure(error: Throwable): String = when (error) {
+        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
+            getString(R.string.nexus_offline)
+        is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> getString(R.string.nexus_timeout)
+        else -> getString(R.string.guide_failed, (error.message ?: error.javaClass.simpleName).take(160))
+    }
+
+    private fun online(): Boolean {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork ?: return false) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun say(text: String) {
