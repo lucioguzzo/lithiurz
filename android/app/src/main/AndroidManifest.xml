@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- «Nexus» a schermo spento: la finestra di NEXUS si apre sopra il blocco. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Dato una volta con Shizuku (o da PC): riaccendere NEXUS in Accessibilità se Android lo spegne. -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <queries>
         <intent>
@@ -123,6 +127,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- Dopo un aggiornamento: se Android ha spento NEXUS in Accessibilità, lo si riaccende. -->
+        <receiver
+            android:name=".service.guide.HandsKeeper$Updated"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- «Nexus» ascoltato sempre, sul telefono (sherpa-onnx). -->
         <service

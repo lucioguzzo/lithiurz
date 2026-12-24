@@ -461,7 +461,7 @@
     <string name="nexus_tap_guard">Ho toccato due volte qui senza che cambiasse niente: mi fermo invece di insistere. Fallo tu o dimmi un\'altra strada.</string>
     <string name="nexus_how_quick">Comandi al volo, subito e gratis: «stop», «indietro», «home», «scorri giù», «scorri su», «smetti di ascoltare», «chiudi NEXUS». Quando propone una mossa basta dire «sì» o «no».</string>
     <string name="nexus_shizuku_title">Il telefono non ha quella voce? Sblocca dal telefono con Shizuku</string>
-    <string name="nexus_shizuku_why">Shizuku è un\'app gratuita del Play Store: avviata col Debug wireless, permette di dare dal telefono gli stessi comandi che si darebbero dal PC. GUZZOBOT la usa una volta sola, quando lo chiedi tu, per togliere il blocco e attivare NEXUS in Accessibilità. Dopo puoi anche disinstallarla.</string>
+    <string name="nexus_shizuku_why">Shizuku è un\'app gratuita del Play Store: avviata col Debug wireless, permette di dare dal telefono gli stessi comandi che si darebbero dal PC. GUZZOBOT la usa una volta sola, quando lo chiedi tu, per togliere il blocco, attivare NEXUS in Accessibilità e prendere il permesso di riaccenderlo da solo se Android lo spegne. Dopo puoi anche disinstallarla.</string>
     <string name="nexus_shizuku_step_install">Installa Shizuku dal Play Store.</string>
     <string name="nexus_shizuku_step_start">Avvia Shizuku col Debug wireless (servono il Wi-Fi acceso e le Opzioni sviluppatore): in Shizuku segui «Avvia tramite debug wireless»; il codice di associazione si scrive nella sua notifica.</string>
     <string name="nexus_shizuku_step_allow">Torna qui e autorizza GUZZOBOT a usare Shizuku.</string>
@@ -470,7 +470,7 @@
     <string name="nexus_shizuku_open">Apri Shizuku</string>
     <string name="nexus_shizuku_allow">Autorizza GUZZOBOT in Shizuku</string>
     <string name="nexus_shizuku_unlock">Sblocca e attiva NEXUS</string>
-    <string name="nexus_shizuku_done">Fatto: NEXUS è attivo in Accessibilità.</string>
+    <string name="nexus_shizuku_done">Fatto: NEXUS è attivo in Accessibilità e, se Android lo spegne, si riaccende da solo.</string>
     <string name="nexus_shizuku_failed">Non ci sono riuscito: %1$s</string>
     <string name="nexus_listen">Ascolto continuo</string>
     <string name="nexus_listen_why">Dopo il primo tocco della G il microfono resta aperto anche mentre NEXUS lavora: gli dici «stop», «sì», «la seconda foto» o «usa Effetti» senza toccare niente. Quando ha finito, per un compito nuovo comincia con «Nexus…» (o tocca la G): così non risponde a chi parla nella stanza. Il puntino rosso sulla G vuol dire che ti sente; si mette in pausa dopo due minuti senza niente da fare.</string>
@@ -542,4 +542,6 @@
     <string name="nexus_wake_battery">Escludi GUZZOBOT dal risparmio energetico</string>
     <string name="nexus_wake_battery_why">Altrimenti il telefono può chiudere l\'ascolto quando è in tasca. Dopo un riavvio, apri GUZZOBOT una volta per riaccenderlo.</string>
     <string name="nexus_act_draw">Disegno</string>
+    <string name="nexus_keeper_on">Se Android spegne NEXUS in Accessibilità (dopo un aggiornamento o se il telefono chiude l\'app), si riaccende da solo.</string>
+    <string name="nexus_keeper_off">Android può spegnere NEXUS in Accessibilità: dopo un aggiornamento, o se il telefono chiude l\'app con la forza. Con Shizuku (qui sotto, una volta sola) GUZZOBOT lo riaccende da solo.</string>
 </resources>

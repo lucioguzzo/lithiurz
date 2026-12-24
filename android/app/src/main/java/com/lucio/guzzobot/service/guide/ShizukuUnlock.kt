@@ -62,6 +62,8 @@ object ShizukuUnlock {
                 run("settings put secure enabled_accessibility_services " + quote(list))
             }
             run("settings put secure accessibility_enabled 1")
+            // Il permesso di riaccenderlo da sé, se Android lo spegne (resta dopo gli aggiornamenti).
+            runCatching { run("pm grant $pkg android.permission.WRITE_SECURE_SETTINGS") }
             Unit
         }
     }

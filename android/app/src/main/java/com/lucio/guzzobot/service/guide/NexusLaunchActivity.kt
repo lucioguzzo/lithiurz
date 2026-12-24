@@ -96,7 +96,7 @@ class NexusLaunchActivity : ComponentActivity() {
         val ready = { p: com.lucio.guzzobot.data.model.Provider -> secrets.hasKey(p.id) || !p.requiresKey }
         if (GuideSeats.pick(settings, ready) == null) return openApp(R.string.guide_no_model)
         // Il sistema collega le mani di NEXUS appena parte l'app: gli si dà un attimo.
-        if (NexusHands.isEnabled(this)) {
+        if (HandsKeeper.restore(this)) {
             withTimeoutOrNull(HANDS_WAIT_MS) {
                 while (!NexusHands.canShoot) delay(100)
             }

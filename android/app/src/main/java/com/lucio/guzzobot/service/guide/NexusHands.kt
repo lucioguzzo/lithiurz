@@ -30,6 +30,7 @@ class NexusHands : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        HandsKeeper.seen(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit

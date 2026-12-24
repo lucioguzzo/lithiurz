@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         val app = application as GuzzoBotApp
         if (!app.ready) return
+        runCatching { com.lucio.guzzobot.service.guide.HandsKeeper.restore(this) }
         lifecycleScope.launch {
             val settings = app.container.settingsStore.settings.first()
             if (settings.nexusWake) com.lucio.guzzobot.service.guide.WakeWordService.start(this@MainActivity)

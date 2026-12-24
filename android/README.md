@@ -7,6 +7,24 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.7.2 — NEXUS si riaccende da solo in Accessibilità
+
+Android spegne il servizio di Accessibilità di un'app quando l'app viene
+chiusa con la forza («chiudi tutto», risparmio energetico aggressivo,
+«Arresto forzato»). Alcune versioni modificate, come MyOS di Nubia, lo
+spengono anche quando l'app si aggiorna.
+
+- Lo sblocco con Shizuku dà a GUZZOBOT anche il permesso
+  `WRITE_SECURE_SETTINGS`, che resta dopo gli aggiornamenti. Con quello
+  GUZZOBOT riaccende NEXUS da solo: dopo un aggiornamento, a ogni avvio
+  dell'app, all'apertura della scheda e dall'icona NEXUS.
+- Gli altri servizi di Accessibilità attivi non vengono toccati.
+- Se NEXUS era stato attivato e lo trova spento, il registro scrive perché:
+  dopo un aggiornamento, oppure con l'app chiusa (chiusura forzata o
+  risparmio energetico).
+- Da PC, al posto di Shizuku:
+  `adb shell pm grant com.lucio.guzzobot android.permission.WRITE_SECURE_SETTINGS`.
+
 ## Novità della 7.7.1 — NEXUS disegna, e non si blocca più sulla musica
 
 - **Il microfono non resta più in pausa per sempre.** Quando la musica finiva,

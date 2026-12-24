@@ -90,6 +90,8 @@ open class GuzzoBotApp : Application() {
             return
         }
         scheduleWork()
+        // Se Android ha spento le mani di NEXUS, si riaccendono appena l'app riparte.
+        runCatching { com.lucio.guzzobot.service.guide.HandsKeeper.restore(this) }
     }
 
     /** Aperti perché i test possano avviare l'app senza Keystore né WorkManager. */

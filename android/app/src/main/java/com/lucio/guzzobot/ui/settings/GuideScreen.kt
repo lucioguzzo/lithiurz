@@ -72,6 +72,7 @@ import com.lucio.guzzobot.data.model.ModelSpeed
 import com.lucio.guzzobot.service.guide.NexusEntry
 import com.lucio.guzzobot.service.guide.NexusHands
 import com.lucio.guzzobot.service.guide.ShizukuUnlock
+import com.lucio.guzzobot.service.guide.HandsKeeper
 import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 import com.lucio.guzzobot.service.guide.ScreenGuideService
@@ -94,6 +95,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
     var micOk by remember { mutableStateOf(micGranted(context)) }
     var handsOk by remember { mutableStateOf(NexusHands.isEnabled(context)) }
     var assistant by remember { mutableStateOf(isAssistant(context)) }
+    var keeperOk by remember { mutableStateOf(HandsKeeper.canRestore(context)) }
     var shizuku by remember { mutableStateOf(ShizukuUnlock.state(context)) }
     var unlocking by remember { mutableStateOf(false) }
     var unlockError by remember { mutableStateOf<String?>(null) }
@@ -126,7 +128,8 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 overlayOk = Settings.canDrawOverlays(context)
                 micOk = micGranted(context)
-                handsOk = NexusHands.isEnabled(context)
+                handsOk = HandsKeeper.restore(context)
+                keeperOk = HandsKeeper.canRestore(context)
                 assistant = isAssistant(context)
                 shizuku = ShizukuUnlock.state(context)
             }
@@ -245,7 +248,15 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                     ) { Text(stringResource(R.string.nexus_open_app_info)) }
                 }
             }
-            if (!handsOk) {
+            if (handsOk) {
+                Text(
+                    text = stringResource(if (keeperOk) R.string.nexus_keeper_on else R.string.nexus_keeper_off),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (keeperOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            if (!handsOk || !keeperOk) {
                 ShizukuPanel(
                     state = shizuku,
                     busy = unlocking,
@@ -270,6 +281,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                             val result = ShizukuUnlock.unlock(context)
                             unlocking = false
                             handsOk = NexusHands.isEnabled(context)
+                            keeperOk = HandsKeeper.canRestore(context)
                             result.onSuccess {
                                 Toast.makeText(context, R.string.nexus_shizuku_done, Toast.LENGTH_LONG).show()
                             }.onFailure { unlockError = it.message ?: it.javaClass.simpleName }
