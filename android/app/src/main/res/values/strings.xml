@@ -483,7 +483,7 @@
     <string name="nexus_ear_paused">Microfono in pausa: tocca la G quando vuoi parlarmi.</string>
     <string name="nexus_say_yes">oppure di\' «sì» o «no»</string>
     <string name="nexus_log_title">Ultimi passi di NEXUS (%1$d)</string>
-    <string name="nexus_log_why">Cosa ha sentito, cosa ha risposto il modello e quale mossa ha fatto. Se qualcosa non va, copialo e mandalo: si capisce subito dove si è inceppato. Resta solo sul telefono, finché l\'app è aperta.</string>
+    <string name="nexus_log_why">Cosa ha sentito, cosa ha risposto il modello e quale mossa ha fatto. Se qualcosa non va, condividilo intero e mandalo: si capisce subito dove si è inceppato. Resta solo sul telefono (le ultime 3000 righe, anche ad app chiusa).</string>
     <string name="nexus_log_show">Mostra</string>
     <string name="nexus_log_hide">Nascondi</string>
     <string name="nexus_log_copy">Copia</string>
@@ -553,4 +553,5 @@
     <string name="nexus_routes">Ricorda le strade</string>
     <string name="nexus_routes_why">Quando un compito riesce, NEXUS ricorda le mosse. La volta dopo, alla stessa richiesta, le rifà subito e chiede al modello solo di controllare. Non ricorda mai mosse delicate (inviare, pagare, eliminare).</string>
     <string name="nexus_routes_forget">Dimentica le strade ricordate (%1$d)</string>
+    <string name="nexus_log_share">Condividi</string>
 </resources>

@@ -7,6 +7,11 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.8.4 — Il registro di NEXUS intero
+
+- Il registro tiene le ultime **3000 righe** (prima 60) e resta sul telefono anche dopo la chiusura dell'app, con la data quando cambia il giorno.
+- Nuovo pulsante **«Condividi»** nella scheda di NEXUS: manda il registro intero come file di testo (WhatsApp, mail, Drive…), senza i tagli degli appunti.
+
 ## Novità della 7.8.3 — NEXUS rilegge quello che scrive
 
 - **Scrittura controllata**: dopo ogni «type» NEXUS rilegge il campo. Se l'app ha cambiato il testo (per esempio «natale.html» diventato «natale.html8»), ci riprova svuotando prima il campo, poi selezionando tutto e incollando. Se ancora non torna, ferma la catena prima di Salva o Invia e dice al modello cosa c'è davvero nel campo.

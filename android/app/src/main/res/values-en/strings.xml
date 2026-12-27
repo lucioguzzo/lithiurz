@@ -481,7 +481,7 @@
     <string name="nexus_ear_paused">Microphone paused: tap the G when you want to talk.</string>
     <string name="nexus_say_yes">or say «yes» or «no»</string>
     <string name="nexus_log_title">NEXUS recent steps (%1$d)</string>
-    <string name="nexus_log_why">What it heard, what the model answered and which move it made. If something goes wrong, copy it and send it: it shows right away where it got stuck. It stays on the phone only, while the app is open.</string>
+    <string name="nexus_log_why">What it heard, what the model answered and which move it made. If something goes wrong, share the whole log: it shows right away where it got stuck. It stays on the phone only (the last 3000 lines, even with the app closed).</string>
     <string name="nexus_log_show">Show</string>
     <string name="nexus_log_hide">Hide</string>
     <string name="nexus_log_copy">Copy</string>
@@ -551,4 +551,5 @@
     <string name="nexus_routes">Remember routes</string>
     <string name="nexus_routes_why">When a task succeeds, NEXUS remembers the moves. Next time, for the same request, it replays them at once and only asks the model to check. It never remembers sensitive moves (send, pay, delete).</string>
     <string name="nexus_routes_forget">Forget remembered routes (%1$d)</string>
+    <string name="nexus_log_share">Share</string>
 </resources>

@@ -781,6 +781,22 @@ private fun StepLog() {
             },
             shape = RoundedCornerShape(12.dp),
         ) { Text(stringResource(R.string.nexus_log_copy)) }
+        OutlinedButton(
+            onClick = {
+                // Intero, come file: copiato negli appunti un registro lungo si taglia.
+                runCatching {
+                    val file = NexusLog.exportFile(context)
+                    val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "NEXUS – registro")
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(android.content.Intent.createChooser(send, null))
+                }
+            },
+            shape = RoundedCornerShape(12.dp),
+        ) { Text(stringResource(R.string.nexus_log_share)) }
         TextButton(onClick = { NexusLog.clear() }) { Text(stringResource(R.string.nexus_log_clear)) }
     }
 }

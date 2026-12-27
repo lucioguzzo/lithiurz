@@ -79,6 +79,7 @@ open class GuzzoBotApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.lucio.guzzobot.data.guide.NexusLog.init(this)
         try {
             // Carica i font che PDFBox usa per estrarre il testo dai PDF.
             PDFBoxResourceLoader.init(this)
