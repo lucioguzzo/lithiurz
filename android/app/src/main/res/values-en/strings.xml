@@ -544,10 +544,10 @@
     <string name="nexus_keeper_off">Android may turn NEXUS off in Accessibility: after an update, or when the phone force-closes the app. With Shizuku (below, just once) GUZZOBOT turns it back on by itself.</string>
     <string name="nexus_route_replay">Taking the same route as last time…</string>
     <string name="nexus_speed_title">Faster</string>
-    <string name="nexus_quick_thinking">Think less, act now</string>
-    <string name="nexus_quick_thinking_why">Asks the model not to reason at length before each move: answers in one or two seconds instead of ten. On complex tasks it may make a few more mistakes.</string>
+    <string name="nexus_quick_thinking">Think less on routine moves</string>
+    <string name="nexus_quick_thinking_why">The first turn of each task and the turn after a hiccup reason fully; routine moves in between go without long reasoning, in one or two seconds instead of ten.</string>
     <string name="nexus_text_turns">After a move, decide from the list</string>
-    <string name="nexus_text_turns_why">If Android describes the screen well, the turn goes without a screenshot and is read faster. When it needs to see (images, drawings), NEXUS asks for the picture itself.</string>
+    <string name="nexus_text_turns_why">After a move on the same screen, if Android describes it well, every other turn goes without a screenshot and is read faster. On new screens and after a hiccup there is always an image.</string>
     <string name="nexus_routes">Remember routes</string>
     <string name="nexus_routes_why">When a task succeeds, NEXUS remembers the moves. Next time, for the same request, it replays them at once and only asks the model to check. It never remembers sensitive moves (send, pay, delete).</string>
     <string name="nexus_routes_forget">Forget remembered routes (%1$d)</string>

@@ -195,6 +195,13 @@ class NexusSpeedTest {
         assertNull(ScreenGuide.findByLabel(elements, "a"))
     }
 
+    @Test
+    fun `un nome con il tipo davanti si ritrova lo stesso`() {
+        assertEquals(1, ScreenGuide.findByLabel(elements, "campo Cerca")?.id)
+        assertEquals(3, ScreenGuide.findByLabel(elements, "pulsante Invia")?.id)
+        assertEquals(3, ScreenGuide.findByLabel(elements, "il tasto Invia")?.id)
+    }
+
     // --- Turni senza immagine ---
 
     @Test

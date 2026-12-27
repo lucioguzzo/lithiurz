@@ -699,6 +699,8 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             "per fare prima. Se ti basta, decidi. Se ti serve vedere lo schermo (immagini, disegni, posizioni, " +
             "qualcosa che nell'elenco manca), rispondi solo {\"need_screen\": true}.)"
 
+        private val KIND_PREFIX = Regex("""^(?:il |la |lo |l')?(?:campo|pulsante|bottone|tasto|voce|icona|scheda|button|field|tab)\s+(?:di |del |della |per )?""")
+
         internal val EARLY_ACTION = Regex(""""action"\s*:\s*\{""")
         internal val EARLY_SAFE = Regex(""""sensitive"\s*:\s*false""")
 
@@ -731,7 +733,8 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
          * lo contiene (il più corto). Per le mosse in catena indicate per nome.
          */
         fun findByLabel(elements: List<ScreenElement>, label: String): ScreenElement? {
-            val wanted = label.trim().lowercase()
+            // «campo Stili», «pulsante Crea»: il modello a volte ci mette il tipo davanti.
+            val wanted = label.trim().lowercase().replace(KIND_PREFIX, "").trim()
             if (wanted.length < 2) return null
             return elements.firstOrNull { it.label.trim().lowercase() == wanted }
                 ?: elements.filter { wanted.length >= 3 && it.label.lowercase().contains(wanted) }.minByOrNull { it.label.length }
@@ -892,6 +895,11 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             qualcosa non torna. Per un elemento che c'è adesso usa "element"; per uno che comparirà
             dopo le mosse precedenti scrivi in "label" il suo testo esatto, come apparirà (senza
             "element"): il telefono lo cerca quando ci arriva e, se non c'è, si ferma e ti richiama.
+            Solo testi che sai per certo (un nome che l'utente ti ha detto, una voce che hai già
+            visto): mai descrizioni inventate come "campo testo" o "pulsante crea". Se non lo sai,
+            fermati lì: lo vedrai al turno dopo.
+            Non serve "wait" dopo le mosse: il telefono aspetta già da solo che lo schermo si fermi.
+            Usalo solo per un caricamento lungo che continua a schermo fermo.
             Esempio: "action" open_app WhatsApp, "then": [{"type": "tap", "label": "Mario Rossi"},
             {"type": "type", "text": "Arrivo tra 10 minuti"}].
             In "then" solo tap, long_press, type, scroll, back, wait o draw: mai open_app, mai

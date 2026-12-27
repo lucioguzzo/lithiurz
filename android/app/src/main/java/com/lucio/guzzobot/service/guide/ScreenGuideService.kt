@@ -155,6 +155,15 @@ class ScreenGuideService : Service() {
     /** Il compito è cambiato strada facendo (aggiunte, errori): la sua strada non si ricorda. */
     private var routeTainted = false
 
+    /**
+     * Qualcosa non è andato come previsto (catena fermata, mossa fallita, schermo
+     * chiesto): il turno dopo ha l'immagine e il modello ragiona per intero.
+     */
+    private var trouble = false
+
+    /** Il turno di prima era senza immagine: due di fila alla cieca no. */
+    private var lastBlind = false
+
     /** L'ultima mossa fatta: dopo un disegno il turno senza immagine non basta. */
     private var lastActType: ActType? = null
 
@@ -810,6 +819,8 @@ class ScreenGuideService : Service() {
                 return@launch
             }
             RouteBook.get(this@ScreenGuideService).used(route)
+            // Il controllo finale di una strada ricordata guarda sempre lo schermo.
+            trouble = true
             ask(ScreenGuide.continuation(done, goal, missing, remembered = true), automatic = true)
         }
     }
@@ -936,9 +947,14 @@ class ScreenGuideService : Service() {
             checkLastTap(ScreenElement.fingerprint(elements))
             // Dopo una mossa, se l'elenco degli elementi è ricco, il modello decide senza
             // immagine: si legge prima. Se gli serve vederla, la chiede e gliela si manda.
+            // Mai due turni di fila alla cieca, mai su una schermata nuova (app aperta, home,
+            // disegno) e mai dopo un intoppo: lì il modello deve vedere.
+            val troubled = trouble
+            trouble = false
             val textTurn = settings.nexusTextTurns && automatic && !forceImage && effective.acts &&
-                lastActType != ActType.DRAW && elements.size >= TEXT_MIN_ELEMENTS &&
+                !troubled && !lastBlind && lastActType !in LOOK_AFTER && elements.size >= TEXT_MIN_ELEMENTS &&
                 (frame == null || !ScreenCapture.looksBlank(frame))
+            lastBlind = textTurn
             if (frame == null && !textTurn) {
                 val hands = NexusHands.instance
                 say(
@@ -999,7 +1015,9 @@ class ScreenGuideService : Service() {
             val asked0 = SystemClock.uptimeMillis()
             val prompt = (if (refine) ScreenGuide.refinement(question, goal) else question) +
                 if (dark) ScreenGuide.DARK_NOTE else ""
-            val quick = settings.nexusQuickThinking
+            // Il pensiero si spegne solo per le mosse di routine. Il primo turno di un compito
+            // (dove si pianifica) e quello dopo un intoppo ragionano per intero.
+            val quick = settings.nexusQuickThinking && automatic && !troubled
             var reply = runCatching {
                 withContext(tag) {
                     guide.ask(seat, prompt, image, history, mode = effective, elements = elements, quick = quick, onEarly = onEarly)
@@ -1051,6 +1069,7 @@ class ScreenGuideService : Service() {
                 "(${effective.key}, ${pace().key}, ${elements.size} elementi${if (image == null) ", senza immagine" else ""}, " +
                     "${secs(seconds)} s) " + reply.raw.ifBlank { reply.say },
             )
+            if (askedAgain) lastBlind = false
             NexusLog.add("tempi", timings(waitMs, shotMs, if (image == null) null else encodeMs, reply, askedAgain))
             NexusLog.add(
                 "mossa",
@@ -1244,7 +1263,12 @@ class ScreenGuideService : Service() {
         val failure = begun.failure
         lastActType = action.type
         NexusLog.add("esito", (failure ?: "fatto: ${action.summary()}") + " (${secs(begun.ms / 1000.0)} s)")
-        if (failure != null) routeTainted = true else routeSteps += action
+        if (failure != null) {
+            routeTainted = true
+            trouble = true
+        } else {
+            routeSteps += action
+        }
         // L'app non si trova col nome: invece di fermarsi, il modello la cerca nel drawer.
         if (failure != null && action.type == ActType.OPEN_APP && goal.isNotBlank() && missedApps.add(action.app.lowercase())) {
             overlay?.update { it.copy(caption = failure, marks = emptyList()) }
@@ -1262,11 +1286,14 @@ class ScreenGuideService : Service() {
         val done = arrayListOf(action)
         var previous = action
         var missing: String? = null
-        for (planned in then) {
+        // Un «wait» in fondo alla catena non serve: dopo si aspetta comunque lo schermo fermo.
+        val planned0 = if (then.lastOrNull()?.type == ActType.WAIT) then.dropLast(1) else then
+        for (planned in planned0) {
             if (step >= MAX_STEPS) break
             val waited = settle(previous)
             val next = relocate(planned)
             if (next == null) {
+                trouble = true
                 missing = planned.label.takeIf { it.isNotBlank() }
                 NexusLog.add("catena", "fermata dopo ${secs(waited / 1000.0)} s: non trovo «${planned.label.ifBlank { planned.summary() }}»")
                 break
@@ -1284,6 +1311,7 @@ class ScreenGuideService : Service() {
             // Non è andata: decide il modello, guardando lo schermo com'è adesso.
             if (missed != null) {
                 routeTainted = true
+                trouble = true
                 break
             }
             lastActType = next.type
@@ -1722,7 +1750,10 @@ class ScreenGuideService : Service() {
         private const val FAST_CAPTURE_MS = 120L
 
         /** Da quanti elementi in su, dopo una mossa, l'elenco basta senza immagine. */
-        private const val TEXT_MIN_ELEMENTS = 8
+        private const val TEXT_MIN_ELEMENTS = 12
+
+        /** Dopo queste mosse lo schermo è nuovo: il turno dopo ha sempre l'immagine. */
+        private val LOOK_AFTER = setOf(ActType.OPEN_APP, ActType.HOME, ActType.APP_DRAWER, ActType.DRAW, ActType.BACK)
         private const val FIND_TRIES = 2
         private const val FIND_RETRY_MS = 400L
         private const val PARTIAL_STABLE_MS = 350L

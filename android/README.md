@@ -7,6 +7,15 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.8.1 — Veloce, ma di nuovo sveglio
+
+La 7.8 era veloce ma andava troppo alla cieca. Ora:
+
+- **Ragionamento a seconda del momento**: il primo turno di un compito (dove si pianifica) e il turno dopo un intoppo (catena fermata, mossa fallita) ragionano per intero; il pensiero si spegne solo per le mosse di routine in mezzo.
+- **Turni senza immagine molto più rari**: mai due di fila, mai dopo aver aperto un'app, la home, il drawer, «indietro» o un disegno, mai dopo un intoppo, e solo con almeno 12 elementi leggibili.
+- **Nomi veri nei piani**: il modello non deve inventare descrizioni come «campo Stili»; se lo fa, «campo», «pulsante», «tasto» davanti al nome si ignorano nella ricerca.
+- **Niente attese inutili**: un «wait» in fondo alla catena si salta (si aspetta già lo schermo fermo) e il modello è invitato a non metterlo.
+
 ## Novità della 7.8 — NEXUS più veloce
 
 Sette cambi per accorciare ogni turno, più un registro che dice dove va il tempo.
