@@ -72,6 +72,7 @@ import com.lucio.guzzobot.data.model.ModelSpeed
 import com.lucio.guzzobot.service.guide.NexusEntry
 import com.lucio.guzzobot.service.guide.NexusHands
 import com.lucio.guzzobot.service.guide.ShizukuUnlock
+import com.lucio.guzzobot.data.guide.RouteBook
 import com.lucio.guzzobot.service.guide.HandsKeeper
 import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
@@ -369,6 +370,39 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                             )
                         }
                     }
+                }
+                // Le opzioni per la velocità: ragionamento, turni senza immagine, strade ricordate.
+                Text(
+                    text = stringResource(R.string.nexus_speed_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 18.dp),
+                )
+                SpeedSwitch(
+                    title = R.string.nexus_quick_thinking,
+                    why = R.string.nexus_quick_thinking_why,
+                    checked = settings.nexusQuickThinking,
+                    onChange = viewModel::setNexusQuickThinking,
+                )
+                SpeedSwitch(
+                    title = R.string.nexus_text_turns,
+                    why = R.string.nexus_text_turns_why,
+                    checked = settings.nexusTextTurns,
+                    onChange = viewModel::setNexusTextTurns,
+                )
+                SpeedSwitch(
+                    title = R.string.nexus_routes,
+                    why = R.string.nexus_routes_why,
+                    checked = settings.nexusRoutes,
+                    onChange = viewModel::setNexusRoutes,
+                )
+                var routes by remember { mutableStateOf(RouteBook.get(context).count) }
+                if (routes > 0) {
+                    TextButton(
+                        onClick = {
+                            RouteBook.get(context).clear()
+                            routes = 0
+                        },
+                    ) { Text(stringResource(R.string.nexus_routes_forget, routes)) }
                 }
             }
             if (mode.acts && !handsOk) {
@@ -901,4 +935,22 @@ private fun openAssistantSettings(context: android.content.Context) {
 private fun restartWake(context: android.content.Context) {
     WakeWordService.stop(context)
     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ WakeWordService.start(context) }, 600)
+}
+
+@Composable
+private fun SpeedSwitch(title: Int, why: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(title), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = stringResource(why),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }

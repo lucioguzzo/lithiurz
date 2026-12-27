@@ -7,6 +7,21 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.8 — NEXUS più veloce
+
+Sette cambi per accorciare ogni turno, più un registro che dice dove va il tempo.
+
+- **Pensa poco, agisci subito** (attivo di base): a DeepSeek, Z.ai e Moonshot si chiede di spegnere il ragionamento, a OpenRouter di disattivarlo (poi di ridurlo), a Gemini, OpenAI, xAI e Groq di ridurlo al minimo. Se il provider rifiuta il parametro si passa al modo seguente, fino a nessuno, e quello che funziona si ricorda per modello.
+- **Streaming con la mossa per prima**: il modello scrive prima "sensitive" e poi "action". Al ritmo veloce la mossa parte appena l'oggetto è completo, mentre il modello finisce di scrivere il resto. Le mosse delicate (inviare, pagare, eliminare) aspettano sempre la risposta intera.
+- **Collegamento caldo e foto in parallelo**: mentre si parla e mentre si fa la foto, il collegamento col provider si apre già. Elenco degli elementi e screenshot si leggono insieme.
+- **Piani più lunghi**: fino a 5 mosse di fila senza nuove foto, anche su elementi che compariranno dopo (per esempio: apri WhatsApp → tocca «Mario Rossi» → scrivi). Questi elementi si ritrovano per nome sul telefono, al momento giusto.
+- **Strade ricordate**: quando un compito riesce, NEXUS ricorda le mosse. Alla stessa richiesta le rifà subito, senza modello, e lo chiama una volta sola alla fine per controllare. Non ricorda mai mosse delicate. Nella scheda di NEXUS c'è un pulsante per dimenticarle.
+- **Turni senza immagine**: dopo una mossa, se Android descrive bene lo schermo (almeno 8 elementi), il turno parte senza screenshot. Se al modello serve vedere, risponde `need_screen` e la foto parte subito. Il primo turno di ogni compito ha sempre l'immagine.
+- **Voce più pronta**: «indietro», «stop», «più veloce» si eseguono appena il riconoscimento parziale li ha scritti, senza aspettare la fine della frase. Dove il telefono lo permette, la frase si chiude dopo un silenzio più breve.
+- **Registro dei tempi**: per ogni turno, la riga «tempi» dice quanto hanno preso foto, immagine e modello (primo testo, momento in cui è partita la mossa, fine) e che ragionamento è stato usato. «esito» e «attesa» dicono quanto hanno preso la mossa e l'attesa che lo schermo si fermi.
+
+Le tre novità che cambiano il comportamento si spengono dalla scheda di NEXUS, sezione «Più veloce».
+
 ## Novità della 7.7.2 — NEXUS si riaccende da solo in Accessibilità
 
 Android spegne il servizio di Accessibilità di un'app quando l'app viene

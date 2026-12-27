@@ -320,6 +320,181 @@ class ChatApi(private val json: Json) {
     }
 
     /** POST multipart su /audio/transcriptions (Whisper e compatibili). */
+    private val warmed = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Apre in anticipo il collegamento col provider (DNS, TLS), mentre NEXUS fa
+     * la foto: la chiamata vera lo trova pronto. Una richiesta leggera, senza
+     * token, al più una volta ogni [WARM_MS]; l'esito non conta.
+     */
+    fun warmUp(baseUrl: String, apiKey: String) {
+        val key = baseUrl.trim().lowercase()
+        val now = System.currentTimeMillis()
+        val last = warmed[key]
+        if (last != null && now - last < WARM_MS) return
+        warmed[key] = now
+        runCatching {
+            val request = Request.Builder().url(endpoint(baseUrl, "models")).headers(headers(apiKey)).get().build()
+            client.newCall(request).enqueue(
+                object : okhttp3.Callback {
+                    override fun onFailure(call: Call, e: IOException) = Unit
+                    override fun onResponse(call: Call, response: Response) = response.close()
+                },
+            )
+        }
+    }
+
+    /** Una risposta di NEXUS e i suoi tempi, in millisecondi dall'invio. */
+    data class Timed(
+        val text: String,
+        /** Quando è arrivato il primo pezzo di testo (o di ragionamento). */
+        val firstMs: Long,
+        val totalMs: Long,
+        /** Il ragionamento chiesto, per il registro. */
+        val thinking: String,
+        /** Caratteri di ragionamento ricevuti: se tanti, il modello ha pensato lo stesso. */
+        val reasoningChars: Int,
+    )
+
+    /**
+     * Una risposta in streaming, per NEXUS: [onText] riceve il testo arrivato
+     * finora a ogni pezzo, così la mossa può partire prima che la risposta
+     * finisca. Con [quick] chiede al modello di pensare poco o niente (vedi
+     * [QuickThinking]); se il provider non conosce il parametro, si riprova
+     * senza e lo si ricorda.
+     */
+    suspend fun streamText(
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        messages: List<ApiMessage>,
+        maxTokens: Int?,
+        quick: Boolean,
+        onText: (String) -> Unit = {},
+    ): Timed {
+        val tag = currentUsageTag()
+        val knobs = if (quick) QuickThinking.knobs(baseUrl, model) else listOf(ThinkingKnob("normale"))
+        var index = if (quick) QuickThinking.start(baseUrl, model).coerceIn(0, knobs.lastIndex) else 0
+        var withUsage = true
+        var attempts = 0
+        while (true) {
+            val knob = knobs[index]
+            val payload = ChatRequest(
+                model = model,
+                messages = messages,
+                stream = true,
+                maxTokens = maxTokens,
+                streamOptions = StreamOptions().takeIf { withUsage },
+                thinking = knob.thinking,
+                reasoning = knob.reasoning,
+                reasoningEffort = knob.effort,
+            )
+            val request = Request.Builder()
+                .url(endpoint(baseUrl, "chat/completions"))
+                .headers(headers(apiKey, accept = "text/event-stream"))
+                .post(json.encodeToString(payload).toRequestBody(JSON_MEDIA))
+                .build()
+            val started = System.nanoTime()
+            val call = client.newCall(request)
+            val result: TimedResult = kotlinx.coroutines.coroutineScope {
+                // Fermato NEXUS, la chiamata si chiude subito, anche a metà lettura.
+                val watcher = launch { try { kotlinx.coroutines.awaitCancellation() } finally { call.cancel() } }
+                try {
+                    withContext(Dispatchers.IO) {
+                        call.execute().use { response ->
+                            if (!response.isSuccessful) {
+                                return@use TimedResult.Failed(response.code, response.body?.string().orEmpty())
+                            }
+                            readTimed(response, started, knob.label, onText)
+                        }
+                    }
+                } finally {
+                    watcher.cancel()
+                }
+            }
+            if (result is TimedResult.Failed) {
+                val code = result.code
+                val body = result.body
+                when {
+                    withUsage && ApiErrors.streamOptionsUnsupported(code, body) -> withUsage = false
+                    ApiErrors.transient(code, body) && attempts < MAX_RETRIES -> {
+                        attempts++
+                        kotlinx.coroutines.delay(1_200L * attempts * attempts)
+                    }
+                    ApiErrors.transient(code, body) -> throw ApiException(ApiErrors.exhausted(code), code)
+                    // Il parametro del ragionamento non piace a questo modello: il prossimo modo.
+                    QuickThinking.rejected(code) && !knob.isNone && index < knobs.lastIndex -> {
+                        index++
+                        QuickThinking.remember(baseUrl, model, index)
+                    }
+                    else -> throw ApiException(errorMessage(code, body), code)
+                }
+                continue
+            }
+            val (timed, usage) = result as TimedResult.Done
+            if (quick) QuickThinking.remember(baseUrl, model, index)
+            meter?.let { recorder ->
+                runCatching {
+                    recorder.record(
+                        baseUrl,
+                        model,
+                        usage ?: Usage.estimate(textLength(messages), timed.text.length + timed.reasoningChars),
+                        tag,
+                    )
+                }
+            }
+            return timed
+        }
+    }
+
+    /** Legge lo streaming di [streamText]: il testo, i tempi e il conto. */
+    private fun readTimed(
+        response: okhttp3.Response,
+        started: Long,
+        thinking: String,
+        onText: (String) -> Unit,
+    ): TimedResult.Done {
+        val source = response.body?.source() ?: throw ApiException("Risposta vuota")
+        val text = StringBuilder()
+        var reasoning = 0
+        var first = -1L
+        var usage: Usage? = null
+        fun ms() = (System.nanoTime() - started) / 1_000_000
+        while (!source.exhausted()) {
+            val line = source.readUtf8Line() ?: break
+            val data = when {
+                line.startsWith("data:") -> line.removePrefix("data:").trim()
+                line.startsWith("{") -> line
+                else -> continue
+            }
+            if (data.isEmpty() || data == "[DONE]") continue
+            val chunk = runCatching { json.decodeFromString<ChatChunk>(data) }.getOrNull() ?: continue
+            chunk.error?.let { throw ApiException(it.message ?: "Errore del provider") }
+            chunk.usage?.let { usage = it.toUsage() }
+            val choice = chunk.choices.firstOrNull() ?: continue
+            val delta = choice.delta
+            val thought = delta?.reasoningContent ?: delta?.reasoning
+            if (!thought.isNullOrEmpty()) {
+                reasoning += thought.length
+                if (first < 0) first = ms()
+            }
+            // Qualche provider manda la risposta intera in "message" anche in streaming.
+            val piece = delta?.content ?: choice.message?.content
+            if (!piece.isNullOrEmpty()) {
+                if (first < 0) first = ms()
+                text.append(piece)
+                onText(text.toString())
+            }
+        }
+        val total = ms()
+        return TimedResult.Done(Timed(text.toString().trim(), if (first < 0) total else first, total, thinking, reasoning), usage)
+    }
+
+    private sealed interface TimedResult {
+        data class Failed(val code: Int, val body: String) : TimedResult
+        data class Done(val timed: Timed, val usage: Usage?) : TimedResult
+    }
+
     suspend fun transcribe(
         baseUrl: String,
         apiKey: String,
@@ -630,6 +805,7 @@ class ChatApi(private val json: Json) {
     private companion object {
         /** Oltre questi non è più una coda: è un servizio che non c'è. */
         const val MAX_RETRIES = 2
+        private const val WARM_MS = 45_000L
 
         val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     }

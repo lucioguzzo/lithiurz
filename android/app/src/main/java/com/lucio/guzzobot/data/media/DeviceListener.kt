@@ -52,7 +52,7 @@ class DeviceListener(private val context: Context) {
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
 
     /** Comincia ad ascoltare. Va chiamato dal thread principale. */
-    fun start(language: String? = null) {
+    fun start(language: String? = null, quickEnd: Boolean = false) {
         if (!isAvailable) {
             _failed.tryEmit("Questo telefono non ha il riconoscimento vocale")
             return
@@ -66,6 +66,12 @@ class DeviceListener(private val context: Context) {
             )
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            // Per i comandi a NEXUS: la frase si chiude dopo un silenzio più breve.
+            // Molti riconoscitori lo ignorano; dove vale, si guadagna mezzo secondo.
+            if (quickEnd) {
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, QUICK_SILENCE_MS)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, QUICK_MAYBE_MS)
+            }
             // Se il telefono sa farlo da solo, si evita di mandare la voce
             // fuori: è più veloce e non esce niente dal dispositivo.
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
@@ -127,6 +133,8 @@ class DeviceListener(private val context: Context) {
     }
 
     companion object {
+        private const val QUICK_SILENCE_MS = 1_200L
+        private const val QUICK_MAYBE_MS = 900L
         /** Niente parole, o il riconoscitore occupato: basta riprovare, non è un guasto. */
         fun isTransient(error: Int): Boolean = error == SpeechRecognizer.ERROR_NO_MATCH ||
             error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||

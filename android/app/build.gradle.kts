@@ -29,8 +29,8 @@ android {
         applicationId = "com.lucio.guzzobot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 58
-        versionName = "7.7.2"
+        versionCode = 59
+        versionName = "7.8"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         // -Pstandalone: una copia a parte, con dati suoi, che si installa
         // accanto a quella normale senza toccarla. Serve a provare una

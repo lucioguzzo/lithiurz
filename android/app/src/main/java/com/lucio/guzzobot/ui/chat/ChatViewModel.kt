@@ -2831,6 +2831,9 @@ class ChatViewModel(
     fun setNexusMode(value: String) = viewModelScope.launch { settingsStore.setNexusMode(value) }
     fun setNexusPace(value: String) = viewModelScope.launch { settingsStore.setNexusPace(value) }
     fun setNexusWake(value: Boolean) = viewModelScope.launch { settingsStore.setNexusWake(value) }
+    fun setNexusQuickThinking(value: Boolean) = viewModelScope.launch { settingsStore.setNexusQuickThinking(value) }
+    fun setNexusTextTurns(value: Boolean) = viewModelScope.launch { settingsStore.setNexusTextTurns(value) }
+    fun setNexusRoutes(value: Boolean) = viewModelScope.launch { settingsStore.setNexusRoutes(value) }
     fun setNexusWakeSensitivity(value: String) = viewModelScope.launch { settingsStore.setNexusWakeSensitivity(value) }
 
     fun setNexusSpeak(value: Boolean) = viewModelScope.launch { settingsStore.setNexusSpeak(value) }

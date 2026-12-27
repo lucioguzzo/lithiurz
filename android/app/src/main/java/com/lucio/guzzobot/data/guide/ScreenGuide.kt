@@ -211,6 +211,12 @@ data class GuideReply(
      * (tocca il campo, scrivi, invia): si fanno di fila, e si risparmia un giro.
      */
     val then: List<GuideAction> = emptyList(),
+    /** Turno senza screenshot: il modello chiede di vedere lo schermo prima di decidere. */
+    val needScreen: Boolean = false,
+    /** I tempi del modello, per il registro. */
+    val timing: ChatApi.Timed? = null,
+    /** Dopo quanti millisecondi la mossa era già leggibile (e poteva partire). */
+    val actionMs: Long? = null,
 ) {
     /**
      * Come questo turno resta nella cronologia: lo stesso JSON che si chiede al
@@ -258,11 +264,13 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
     suspend fun ask(
         seat: Seat,
         question: String,
-        screenshotDataUrl: String,
+        screenshotDataUrl: String?,
         history: List<GuideTurn> = emptyList(),
         app: String? = null,
         mode: NexusMode = NexusMode.GUIDE,
         elements: List<ScreenElement> = emptyList(),
+        quick: Boolean = false,
+        onEarly: ((GuideAction) -> Unit)? = null,
     ): GuideReply {
         val messages = buildList {
             add(ApiMessage(role = Roles.SYSTEM, content = Content.text(system(mode))))
@@ -280,61 +288,70 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
                     elements.forEach { append(it.line()).append('\n') }
                 }
             }
-            add(ApiMessage(role = Roles.USER, content = Content.parts(prompt, listOf(screenshotDataUrl))))
+            if (screenshotDataUrl != null) {
+                add(ApiMessage(role = Roles.USER, content = Content.parts(prompt, listOf(screenshotDataUrl))))
+            } else {
+                add(ApiMessage(role = Roles.USER, content = Content.text(prompt + TEXT_ONLY)))
+            }
         }
-        val raw = chatApi.complete(
+        // La mossa parte appena è scritta per intero, se chi chiama lo vuole.
+        var early: Long? = null
+        val byId = elements.associateBy { it.id }
+        val sent = System.nanoTime()
+        suspend fun call(messages: List<ApiMessage>, maxTokens: Int, watch: Boolean) = chatApi.streamText(
             baseUrl = seat.baseUrl,
             apiKey = seat.apiKey,
             model = seat.model,
             messages = messages,
-            maxTokens = MAX_TOKENS,
-        )
+            maxTokens = maxTokens,
+            quick = quick,
+        ) { partial ->
+            if (watch && onEarly != null && early == null && mode.acts) {
+                earlyAction(partial, byId)?.let { action ->
+                    early = (System.nanoTime() - sent) / 1_000_000
+                    onEarly(action)
+                }
+            }
+        }
+        val first = call(messages, MAX_TOKENS, watch = true)
+        val raw = first.text
+        fun done(reply: GuideReply) = reply.copy(timing = first, actionMs = early.takeIf { onEarly != null && it != null })
         if (raw.isBlank()) {
             // Risposta vuota: quasi sempre un modello che ragiona e ha finito lo spazio
             // pensando. Si riprova una volta con più spazio, sulla stessa domanda.
-            val roomier = runCatching {
-                chatApi.complete(
-                    baseUrl = seat.baseUrl,
-                    apiKey = seat.apiKey,
-                    model = seat.model,
-                    messages = messages,
-                    maxTokens = MAX_TOKENS * ROOMIER,
-                )
-            }.getOrElse { error ->
+            val roomier = runCatching { call(messages, MAX_TOKENS * ROOMIER, watch = false).text }.getOrElse { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 ""
             }
             val again = parse(roomier, mode, elements)
-            return again.copy(raw = "$EMPTY\n[più spazio] ${roomier.ifBlank { EMPTY }}")
+            return done(again.copy(raw = "$EMPTY\n[più spazio] ${roomier.ifBlank { EMPTY }}"))
         }
         val reply = parse(raw, mode, elements)
-        if (!needsRepair(raw, reply, mode)) return reply
+        if (!needsRepair(raw, reply, mode)) return done(reply)
         // Ha annunciato una mossa senza metterla nel JSON (o ha risposto a parole):
         // gliela si richiede una volta, sullo stesso schermo, senza mandare di nuovo l'immagine.
         val retry = runCatching {
-            chatApi.complete(
-                baseUrl = seat.baseUrl,
-                apiKey = seat.apiKey,
-                model = seat.model,
-                messages = messages + listOf(
+            call(
+                messages + listOf(
                     ApiMessage(role = Roles.ASSISTANT, content = Content.text(raw.take(MAX_SAY * 2))),
                     ApiMessage(role = Roles.USER, content = Content.text(REPAIR)),
                 ),
-                maxTokens = MAX_TOKENS,
-            )
+                MAX_TOKENS,
+                watch = false,
+            ).text
         }.getOrElse { error ->
             if (error is kotlinx.coroutines.CancellationException) throw error
-            return reply
+            return done(reply)
         }
         val fixed = parse(retry, mode, elements)
         val both = "${raw.ifBlank { EMPTY }}\n[riprova] ${retry.ifBlank { EMPTY }}"
-        if (fixed.action == null && !fixed.done) return reply.copy(raw = both)
-        return fixed.copy(say = fixed.say.takeUnless { it == FALLBACK } ?: reply.say, raw = both)
+        if (fixed.action == null && !fixed.done) return done(reply.copy(raw = both))
+        return done(fixed.copy(say = fixed.say.takeUnless { it == FALLBACK } ?: reply.say, raw = both))
     }
 
     /** Il modello ha detto «faccio X» senza metterlo in "action", o non ha usato il JSON. */
     internal fun needsRepair(raw: String, reply: GuideReply, mode: NexusMode): Boolean {
-        if (!mode.acts || reply.action != null || reply.done) return false
+        if (!mode.acts || reply.action != null || reply.done || reply.needScreen) return false
         val say = reply.say.trim()
         // Una domanda all'utente è una pausa voluta: si aspetta la risposta.
         if (say.endsWith("?")) return false
@@ -378,6 +395,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             sensitive = sensitive,
             raw = raw,
             then = if (action == null || sensitive) emptyList() else chainOf(root, byId),
+            needScreen = NEED_SCREEN_KEYS.any { (root[it] as? JsonPrimitive)?.booleanOrNull == true },
         )
     }
 
@@ -393,7 +411,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         val chain = ArrayList<GuideAction>()
         for (item in listed) {
             val next = when (item) {
-                is JsonObject -> action(item, byId)
+                is JsonObject -> action(item, byId, future = true)
                 is JsonPrimitive -> item.contentOrNull?.let { textAction(it, byId) }
                 else -> null
             } ?: break
@@ -470,8 +488,31 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         return null
     }
 
+    /**
+     * La mossa, letta da una risposta ancora a metà: c'è quando l'oggetto
+     * "action" è chiuso e prima è già arrivato "sensitive": false. Così si
+     * può partire senza aspettare il resto. Le mosse delicate, o quelle per
+     * cui il modello non ha ancora detto che non lo sono, aspettano la fine.
+     */
+    internal fun earlyAction(partial: String, byId: Map<Int, ScreenElement>): GuideAction? {
+        val key = EARLY_ACTION.find(partial) ?: return null
+        val before = partial.substring(0, key.range.first)
+        if (!EARLY_SAFE.containsMatchIn(before)) return null
+        val start = key.range.last
+        val end = closingBrace(partial, start) ?: return null
+        val item = runCatching { json.parseToJsonElement(partial.substring(start, end + 1)) as? JsonObject }.getOrNull()
+            ?: return null
+        val action = action(item, byId) ?: return null
+        if (action.type != ActType.TYPE && action.type != ActType.SCROLL &&
+            (Sensitive.matches(action.label) || Sensitive.matches(action.element?.let { byId[it]?.label }))
+        ) {
+            return null
+        }
+        return action
+    }
+
     /** Una mossa dal JSON; quelle incomplete si scartano invece di tirare a indovinare. */
-    private fun action(item: JsonObject, byId: Map<Int, ScreenElement>): GuideAction? {
+    private fun action(item: JsonObject, byId: Map<Int, ScreenElement>, future: Boolean = false): GuideAction? {
         fun str(key: String) = (item[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         val verb = TYPE_KEYS.map(::str).firstOrNull { it.isNotEmpty() }.orEmpty()
         val type = typeOf(verb) ?: return null
@@ -493,7 +534,10 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         // «swipe up» è il dito che sale, cioè il contenuto che scende: l'opposto di «scroll up».
         val content = if (verb.trim().lowercase().startsWith("swipe")) direction?.let { OPPOSITE[it] } else direction
         return when (type) {
+            // In catena un tocco può indicare per nome un elemento che comparirà dopo le mosse
+            // precedenti: il telefono lo cerca quando ci arriva.
             ActType.TAP, ActType.LONG_PRESS -> target?.let { GuideAction(type, it, label = shownLabel, element = element?.id) }
+                ?: if (future && label.isNotBlank()) GuideAction(type, label = label) else null
             ActType.TYPE -> text.takeIf { it.isNotBlank() }?.let {
                 GuideAction(
                     type,
@@ -649,7 +693,49 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
         private val CHAINABLE = setOf(ActType.TAP, ActType.LONG_PRESS, ActType.TYPE, ActType.SCROLL, ActType.BACK, ActType.WAIT, ActType.DRAW)
 
         /** Mosse oltre la prima in un turno: di più sarebbe tirare a indovinare lo schermo. */
-        const val MAX_CHAIN = 2
+        const val MAX_CHAIN = 5
+        private val NEED_SCREEN_KEYS = listOf("need_screen", "needScreen", "look", "screenshot")
+        private const val TEXT_ONLY = "\n\n(Questa volta non c'è lo screenshot: solo l'elenco degli elementi, " +
+            "per fare prima. Se ti basta, decidi. Se ti serve vedere lo schermo (immagini, disegni, posizioni, " +
+            "qualcosa che nell'elenco manca), rispondi solo {\"need_screen\": true}.)"
+
+        internal val EARLY_ACTION = Regex(""""action"\s*:\s*\{""")
+        internal val EARLY_SAFE = Regex(""""sensitive"\s*:\s*false""")
+
+        /** La graffa che chiude quella aperta in [open], saltando quelle dentro le stringhe. */
+        internal fun closingBrace(text: String, open: Int): Int? {
+            var depth = 0
+            var inString = false
+            var escaped = false
+            for (i in open until text.length) {
+                val c = text[i]
+                if (inString) {
+                    when {
+                        escaped -> escaped = false
+                        c == '\\' -> escaped = true
+                        c == '"' -> inString = false
+                    }
+                    continue
+                }
+                when (c) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> if (--depth == 0) return i
+                }
+            }
+            return null
+        }
+
+        /**
+         * L'elemento di adesso che si chiama [label]: lo stesso nome, poi uno che
+         * lo contiene (il più corto). Per le mosse in catena indicate per nome.
+         */
+        fun findByLabel(elements: List<ScreenElement>, label: String): ScreenElement? {
+            val wanted = label.trim().lowercase()
+            if (wanted.length < 2) return null
+            return elements.firstOrNull { it.label.trim().lowercase() == wanted }
+                ?: elements.filter { wanted.length >= 3 && it.label.lowercase().contains(wanted) }.minByOrNull { it.label.length }
+        }
         private val TYPE_KEYS = listOf("type", "action", "name", "kind", "op", "tipo")
         private val ELEMENT_KEYS = listOf("element", "element_id", "elementId", "id", "index", "idx", "target", "n", "number", "num", "elemento")
         private val LABEL_KEYS = listOf("label", "name_of_element", "element_label", "description", "etichetta")
@@ -754,8 +840,11 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
 
         fun continuation(done: GuideAction, goal: String) = continuation(listOf(done), goal)
 
-        fun continuation(done: List<GuideAction>, goal: String) =
-            "Ho eseguito: ${done.joinToString(", poi ") { it.summary() }}. Lo screenshot allegato è lo schermo adesso. " +
+        fun continuation(done: List<GuideAction>, goal: String, missing: String? = null, remembered: Boolean = false) =
+            "Ho eseguito: ${done.joinToString(", poi ") { it.summary() }}" +
+                (if (remembered) " (la strada che avevi già percorso per questa stessa richiesta: controlla che sia arrivata dove serve)" else "") +
+                (missing?.let { ", poi non ho trovato «$it» sullo schermo e mi sono fermato" } ?: "") +
+                ". Lo screenshot allegato è lo schermo adesso. " +
                 "Obiettivo dell'utente: $goal. Qual è la prossima mossa? Mettila in \"action\". " +
                 "Se ti serve un dato che solo l'utente può darti, chiedilo con \"action\": null. " +
                 "Se l'obiettivo è raggiunto, done: true."
@@ -798,11 +887,15 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             un nuovo screenshot e decidi come continuare. L'utente vuole il risultato in fretta:
             mentre lavori non legge "say", quindi lì bastano due-cinque parole su cosa fai. Lo legge
             quando gli fai una domanda, gli rispondi o hai finito: allora scrivi una frase vera.
-            Per fare prima: se dopo "action" le mosse seguenti sono certe senza guardare di nuovo
-            lo schermo, mettile in "then" (al massimo 2), in ordine. Esempio: "action" tocca la
-            barra di ricerca, "then": [{"type": "type", "text": "Mario Rossi", "submit": true}].
-            In "then" solo tap, type, scroll, back o draw su cose già visibili adesso: mai open_app, mai
-            mosse delicate, mai mosse che dipendono da cosa apparirà dopo. Nel dubbio, "then": [].
+            Per fare prima, pianifica: dopo "action" metti in "then" le mosse seguenti di cui sei
+            sicuro (al massimo 5), in ordine. Il telefono le esegue di fila e ti richiama solo se
+            qualcosa non torna. Per un elemento che c'è adesso usa "element"; per uno che comparirà
+            dopo le mosse precedenti scrivi in "label" il suo testo esatto, come apparirà (senza
+            "element"): il telefono lo cerca quando ci arriva e, se non c'è, si ferma e ti richiama.
+            Esempio: "action" open_app WhatsApp, "then": [{"type": "tap", "label": "Mario Rossi"},
+            {"type": "type", "text": "Arrivo tra 10 minuti"}].
+            In "then" solo tap, long_press, type, scroll, back, wait o draw: mai open_app, mai
+            mosse delicate (inviare, pagare, eliminare…). Nel dubbio, metti meno mosse.
             Mosse:
             - {"type": "tap", "element": 12, "label": "nome breve dell'elemento"} (oppure "box": [...] se non è nell'elenco)
             - {"type": "long_press", "element": 12, "label": "..."}
@@ -843,7 +936,7 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
               finito: "done": true, senza altre mosse né controlli, per non disturbare l'ascolto.
             - L'utente può parlarti mentre lavori: le sue nuove frasi correggono o completano
               l'obiettivo e valgono più del piano che avevi.
-            Per tap e long_press metti anche un segno "circle" sullo stesso elemento.
+            "marks" qui non serve: lascialo vuoto, il tocco si segna da solo.
             Metti "sensitive": true prima di ogni mossa che spende soldi, invia messaggi o email a
             qualcuno, pubblica, elimina dati, cambia impostazioni di sicurezza o privacy, concede
             permessi o accetta condizioni: l'utente dovrà confermare.
@@ -854,7 +947,8 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
 
             Ogni tua risposta, in ogni turno e anche dopo molti turni, è SOLO questo JSON, senza
             testo prima o dopo:
-            {"say": "frase breve", "marks": [{"type": "circle|box|arrow|label", "element": 12, "text": "etichetta breve"}], "action": {"type": "tap", "element": 12, "label": "..."}, "then": [], "sensitive": false, "done": false}
+            {"say": "frase breve", "sensitive": false, "action": {"type": "tap", "element": 12, "label": "..."}, "then": [], "done": false, "marks": []}
+            Rispetta quest'ordine delle chiavi: "say", poi "sensitive", poi "action".
         """.trimIndent()
     }
 }

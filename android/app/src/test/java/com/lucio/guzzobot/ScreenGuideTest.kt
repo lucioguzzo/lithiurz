@@ -453,10 +453,11 @@ class ScreenGuideTest {
     }
 
     @Test
-    fun `un elenco di azioni diventa prima mossa piu catena, al massimo due`() {
+    fun `un elenco di azioni diventa prima mossa piu catena, al massimo cinque`() {
         val reply = guide.parse(
             """{"say":"x","actions":[{"type":"tap","element":5},{"type":"type","text":"a"},""" +
-                """{"type":"scroll","direction":"down"},{"type":"back"}]}""",
+                """{"type":"scroll","direction":"down"},{"type":"back"},{"type":"wait"},{"type":"back"},""" +
+                """{"type":"scroll","direction":"up"},{"type":"back"}]}""",
             NexusMode.AUTO,
             searchScreen,
         )

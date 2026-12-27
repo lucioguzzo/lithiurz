@@ -87,6 +87,12 @@ data class ChatRequest(
      * resterebbe una stima.
      */
     @SerialName("stream_options") val streamOptions: StreamOptions? = null,
+    /** DeepSeek, Z.ai: {"type": "disabled"} spegne il ragionamento. */
+    val thinking: JsonObject? = null,
+    /** OpenRouter: {"enabled": false} o {"effort": "low"}. */
+    val reasoning: JsonObject? = null,
+    /** OpenAI, Google, xAI, Groq: quanto ragionare ("none", "minimal", "low"…). */
+    @SerialName("reasoning_effort") val reasoningEffort: String? = null,
 )
 
 @Serializable

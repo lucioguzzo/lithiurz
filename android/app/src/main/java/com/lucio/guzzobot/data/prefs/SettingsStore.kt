@@ -81,6 +81,9 @@ class SettingsStore(context: Context, private val json: Json) {
         val nexusCountdown = booleanPreferencesKey("nexus_countdown")
         val nexusPace = stringPreferencesKey("nexus_pace")
         val nexusWake = booleanPreferencesKey("nexus_wake")
+        val nexusQuickThinking = booleanPreferencesKey("nexus_quick_thinking")
+        val nexusTextTurns = booleanPreferencesKey("nexus_text_turns")
+        val nexusRoutes = booleanPreferencesKey("nexus_routes")
         val nexusWakeSensitivity = stringPreferencesKey("nexus_wake_sensitivity")
     }
 
@@ -174,6 +177,9 @@ class SettingsStore(context: Context, private val json: Json) {
             nexusCountdown = prefs[Keys.nexusCountdown] ?: false,
             nexusPace = prefs[Keys.nexusPace] ?: "fast",
             nexusWake = prefs[Keys.nexusWake] ?: false,
+            nexusQuickThinking = prefs[Keys.nexusQuickThinking] ?: true,
+            nexusTextTurns = prefs[Keys.nexusTextTurns] ?: true,
+            nexusRoutes = prefs[Keys.nexusRoutes] ?: true,
             nexusWakeSensitivity = prefs[Keys.nexusWakeSensitivity] ?: "normal",
         )
     }
@@ -202,6 +208,9 @@ class SettingsStore(context: Context, private val json: Json) {
     suspend fun setNexusCountdown(value: Boolean) = store.edit { it[Keys.nexusCountdown] = value }
     suspend fun setNexusPace(value: String) = store.edit { it[Keys.nexusPace] = value }
     suspend fun setNexusWake(value: Boolean) = store.edit { it[Keys.nexusWake] = value }
+    suspend fun setNexusQuickThinking(value: Boolean) = store.edit { it[Keys.nexusQuickThinking] = value }
+    suspend fun setNexusTextTurns(value: Boolean) = store.edit { it[Keys.nexusTextTurns] = value }
+    suspend fun setNexusRoutes(value: Boolean) = store.edit { it[Keys.nexusRoutes] = value }
     suspend fun setNexusWakeSensitivity(value: String) = store.edit { it[Keys.nexusWakeSensitivity] = value }
 
     suspend fun setActiveModel(providerId: String, model: String) = store.edit {

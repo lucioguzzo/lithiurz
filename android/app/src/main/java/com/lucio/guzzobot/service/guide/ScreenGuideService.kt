@@ -41,6 +41,8 @@ import com.lucio.guzzobot.data.guide.NexusMode
 import com.lucio.guzzobot.data.guide.NexusPace
 import com.lucio.guzzobot.data.guide.Quick
 import com.lucio.guzzobot.data.guide.QuickCommands
+import com.lucio.guzzobot.data.guide.Route
+import com.lucio.guzzobot.data.guide.RouteBook
 import com.lucio.guzzobot.data.guide.ScreenElement
 import com.lucio.guzzobot.data.guide.ScreenGuide
 import com.lucio.guzzobot.data.guide.SystemApp
@@ -55,6 +57,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -146,6 +149,19 @@ class ScreenGuideService : Service() {
     /** La prima richiesta e le aggiunte dette dopo, che insieme fanno l'obiettivo. */
     private val goalParts = ArrayList<String>()
 
+    /** Le mosse riuscite del compito di adesso: se finisce bene, diventano una strada ricordata. */
+    private val routeSteps = ArrayList<GuideAction>()
+
+    /** Il compito è cambiato strada facendo (aggiunte, errori): la sua strada non si ricorda. */
+    private var routeTainted = false
+
+    /** L'ultima mossa fatta: dopo un disegno il turno senza immagine non basta. */
+    private var lastActType: ActType? = null
+
+    /** Un comando veloce già eseguito dal testo parziale: la frase finale uguale si ignora. */
+    private var partialFired: String? = null
+    private var partialJob: Job? = null
+
     /** Quanti tocchi di fila, nello stesso punto, non hanno cambiato niente. */
     private var misses = 0
     private var missAt: Pair<Float, Float>? = null
@@ -161,6 +177,7 @@ class ScreenGuideService : Service() {
         music = MusicWatch(this, ignore = { mouthBusy }, onStart = ::musicStarted).also { it.start() }
         scope.launch {
             listener.partial.collect { text ->
+                quickFromPartial(text)
                 if (conversing) {
                     // Mentre lavora la risposta resta nel pop-up: quello che sente va su una riga sua.
                     if (text.isNotBlank()) lastVoiceAt = SystemClock.uptimeMillis()
@@ -172,6 +189,15 @@ class ScreenGuideService : Service() {
         }
         scope.launch {
             listener.heard.collect { text ->
+                partialJob?.cancel()
+                // Il comando era già partito dal testo parziale: la frase finale uguale non si rifà.
+                val fired = partialFired
+                partialFired = null
+                if (fired != null && QuickCommands.normalize(text) == fired) {
+                    reopenEar()
+                    syncEar()
+                    return@collect
+                }
                 if (conversing) {
                     lastVoiceAt = SystemClock.uptimeMillis()
                     earFailures = 0
@@ -377,6 +403,8 @@ class ScreenGuideService : Service() {
 
     private fun listen() {
         speaker.stop()
+        // Mentre si parla, il collegamento col provider si apre: la prima domanda lo trova pronto.
+        seat(settings)?.let { (application as GuzzoBotApp).container.chatApi.warmUp(it.baseUrl, it.apiKey) }
         // Senza riconoscimento vocale (o senza microfono) si scrive.
         val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
@@ -411,7 +439,7 @@ class ScreenGuideService : Service() {
         // Si guarda prima di aprire: un attimo dopo il microfono avrà già messo in pausa il player.
         music.playing()
         earOpenedAt = SystemClock.uptimeMillis()
-        listener.start(settings.voiceLanguage.takeIf { it.isNotBlank() })
+        listener.start(settings.voiceLanguage.takeIf { it.isNotBlank() }, quickEnd = true)
     }
 
     /**
@@ -615,6 +643,24 @@ class ScreenGuideService : Service() {
         }
     }
 
+    /**
+     * «Indietro», «stop», «più veloce»: un comando breve si esegue appena il
+     * riconoscimento parziale lo ha scritto per intero ed è fermo da un attimo,
+     * senza aspettare che Android decida che la frase è finita.
+     */
+    private fun quickFromPartial(text: String) {
+        partialJob?.cancel()
+        if (text.isBlank() || partialFired != null) return
+        val quick = QuickCommands.match(text) ?: return
+        if (quick != Quick.STOP && conversing && !listening()) return
+        partialJob = scope.launch {
+            delay(PARTIAL_STABLE_MS)
+            partialFired = QuickCommands.normalize(text)
+            NexusLog.add("voce", "comando dal parziale: $text")
+            heard(text)
+        }
+    }
+
     private fun pace(): NexusPace = NexusPace.of(settings.nexusPace)
 
     /** «Più veloce», «rallenta»: il ritmo cambia subito, anche a compito in corso, e resta salvato. */
@@ -672,7 +718,10 @@ class ScreenGuideService : Service() {
         val midTask = goal.isNotBlank() && (
             turn?.isActive == true || pendingAction != null || (recent && last?.done == false)
             )
-        if (!midTask) return ask(text, typed = typed)
+        if (!midTask) {
+            if (tryRoute(text)) return
+            return ask(text, typed = typed)
+        }
         // Le domande e i «sì» hanno risposta in questo turno, ma non cambiano l'obiettivo.
         if (ScreenGuide.addsToGoal(text)) {
             goalParts += text.trim()
@@ -682,6 +731,87 @@ class ScreenGuideService : Service() {
             NexusLog.add("obiettivo", goal)
         }
         ask(text, typed = typed, refine = true)
+    }
+
+    /** Compito finito bene, senza intoppi né cambi di rotta: la sua strada si ricorda. */
+    private fun rememberRoute() {
+        val steps = routeSteps.toList()
+        routeSteps.clear()
+        if (!settings.nexusRoutes || routeTainted || goalParts.size != 1 || steps.isEmpty()) return
+        val saved = RouteBook.get(this).save(goalParts.first(), steps)
+        NexusLog.add(
+            "strada",
+            if (saved) "ricordata: «${goalParts.first()}» (${steps.size} mosse)" else "non ricordata: ha mosse delicate o senza un nome da ritrovare",
+        )
+    }
+
+    /** La stessa richiesta di una volta: si rifà la strada ricordata, se c'è. */
+    private fun tryRoute(text: String): Boolean {
+        if (!settings.nexusRoutes || NexusMode.of(settings.nexusMode) != NexusMode.AUTO) return false
+        val hands = NexusHands.instance ?: return false
+        val route = RouteBook.get(this).find(WakeWord.strip(text)) ?: return false
+        replay(route, text, hands)
+        return true
+    }
+
+    /**
+     * Rifà le mosse di una strada ricordata, ritrovando ogni elemento per nome,
+     * senza chiedere niente al modello. Alla fine (o al primo elemento che non
+     * c'è più) il modello guarda lo schermo una volta e decide se è finita.
+     */
+    private fun replay(route: Route, question: String, hands: NexusHands) {
+        turn?.cancel()
+        followUp?.cancel()
+        pendingAction = null
+        lastAskAt = SystemClock.uptimeMillis()
+        goal = question
+        goalParts.clear()
+        goalParts += question.trim()
+        routeSteps.clear()
+        routeTainted = false
+        step = 0
+        misses = 0
+        missAt = null
+        lastTap = null
+        missedApps.clear()
+        turn = scope.launch {
+            settings = (application as GuzzoBotApp).container.settingsStore.settings.first()
+            NexusLog.add("strada", "rifaccio la strada ricordata (${route.steps.size} mosse), senza modello")
+            overlay?.update {
+                it.copy(status = GuideStatus.ACTING, caption = getString(R.string.nexus_route_replay), marks = emptyList(), pending = null, countdown = null)
+            }
+            val done = ArrayList<GuideAction>()
+            var missing: String? = null
+            for (stepDef in route.steps) {
+                val planned = RouteBook.actionOf(stepDef) ?: break
+                val placed = if (planned.type == ActType.TAP || planned.type == ActType.LONG_PRESS) {
+                    findByName(hands, planned)
+                } else {
+                    planned
+                }
+                if (placed == null) {
+                    missing = planned.label
+                    break
+                }
+                val begun = begin(placed) ?: return@launch
+                NexusLog.add("esito", (begun.failure ?: "fatto: ${placed.summary()}") + " (strada ricordata, ${secs(begun.ms / 1000.0)} s)")
+                if (begun.failure != null) {
+                    routeTainted = true
+                    break
+                }
+                routeSteps += placed
+                done += placed
+                lastActType = placed.type
+                settle(placed)
+            }
+            if (done.isEmpty()) {
+                NexusLog.add("strada", "non torna più (manca «${missing.orEmpty()}»): decide il modello")
+                ask(question)
+                return@launch
+            }
+            RouteBook.get(this@ScreenGuideService).used(route)
+            ask(ScreenGuide.continuation(done, goal, missing, remembered = true), automatic = true)
+        }
     }
 
     /** «Fai tu»: la mossa in attesa si esegue, e poi si guarda di nuovo. */
@@ -708,7 +838,13 @@ class ScreenGuideService : Service() {
         overlay?.update { it.copy(caption = "", pending = null, countdown = null, sensitive = false, note = "") }
     }
 
-    private fun ask(question: String, automatic: Boolean = false, typed: Boolean = false, refine: Boolean = false) {
+    private fun ask(
+        question: String,
+        automatic: Boolean = false,
+        typed: Boolean = false,
+        refine: Boolean = false,
+        forceImage: Boolean = false,
+    ) {
         turn?.cancel()
         lastAskAt = SystemClock.uptimeMillis()
         if (!automatic) {
@@ -716,6 +852,10 @@ class ScreenGuideService : Service() {
                 goal = question
                 goalParts.clear()
                 goalParts += question.trim()
+                routeSteps.clear()
+                routeTainted = false
+            } else {
+                routeTainted = true
             }
             step = 0
             misses = 0
@@ -736,6 +876,8 @@ class ScreenGuideService : Service() {
                 say(getString(R.string.guide_no_model))
                 return@launch
             }
+            // Mentre si fa la foto, il collegamento col provider si apre già.
+            (application as GuzzoBotApp).container.chatApi.warmUp(seat.baseUrl, seat.apiKey)
             // Senza rete il modello non risponde: lo si dice subito, invece di aspettare
             // che la chiamata fallisca. I comandi veloci invece funzionano lo stesso.
             if (!online()) {
@@ -763,6 +905,7 @@ class ScreenGuideService : Service() {
                 )
             }
             // Via la bolla e i segni, un attimo, e poi la foto.
+            val capture0 = SystemClock.uptimeMillis()
             shown.hide()
             // Dopo una domanda scritta la tastiera sta ancora scendendo: la si aspetta.
             delay(
@@ -772,23 +915,31 @@ class ScreenGuideService : Service() {
                     else -> CAPTURE_DELAY_MS
                 },
             )
+            val shot0 = SystemClock.uptimeMillis()
             val (sw, sh, _) = screenSize()
-            // Gli elementi numerati, letti nello stesso istante della foto.
-            val snapshot = NexusHands.instance?.let { hands ->
-                withContext(Dispatchers.Default) { runCatching { hands.snapshot(sw, sh) }.getOrNull() }
+            // Gli elementi numerati e la foto, letti insieme nello stesso istante.
+            val snapshotJob = async(Dispatchers.Default) {
+                NexusHands.instance?.let { hands -> runCatching { hands.snapshot(sw, sh) }.getOrNull() }
             }
             val projected = capture
-            val frame = if (projected != null) {
-                withContext(Dispatchers.Default) { projected.frame() }
-            } else {
-                NexusHands.instance?.screenshot()
+            val frameJob = async {
+                if (projected != null) withContext(Dispatchers.Default) { projected.frame() } else NexusHands.instance?.screenshot()
             }
+            val snapshot = snapshotJob.await()
+            val frame = frameJob.await()
+            val shotMs = SystemClock.uptimeMillis() - shot0
+            val waitMs = shot0 - capture0
             shown.reveal()
             val elements = snapshot?.elements.orEmpty()
             elementNodes = snapshot?.nodes.orEmpty()
             lastElements = elements
             checkLastTap(ScreenElement.fingerprint(elements))
-            if (frame == null) {
+            // Dopo una mossa, se l'elenco degli elementi è ricco, il modello decide senza
+            // immagine: si legge prima. Se gli serve vederla, la chiede e gliela si manda.
+            val textTurn = settings.nexusTextTurns && automatic && !forceImage && effective.acts &&
+                lastActType != ActType.DRAW && elements.size >= TEXT_MIN_ELEMENTS &&
+                (frame == null || !ScreenCapture.looksBlank(frame))
+            if (frame == null && !textTurn) {
                 val hands = NexusHands.instance
                 say(
                     getString(
@@ -805,24 +956,54 @@ class ScreenGuideService : Service() {
             // Quasi tutto nero. Senza elementi leggibili è un'app protetta (banca, password):
             // ci si ferma. Con gli elementi è un video con protezione anti-copia (Prime Video,
             // Netflix): il video manca dalla foto ma i comandi ci sono, e si va avanti.
-            val dark = ScreenCapture.looksBlank(frame)
+            val dark = frame != null && !textTurn && ScreenCapture.looksBlank(frame)
             if (dark && elements.isEmpty()) {
-                frame.recycle()
+                frame?.recycle()
                 say(getString(R.string.guide_protected))
                 return@launch
             }
-            val image = withContext(Dispatchers.Default) {
-                val numbered = ScreenCapture.annotate(frame, elements)
-                ScreenCapture.dataUrl(numbered).also { numbered.recycle() }
+            suspend fun encode(): String? = frame?.let {
+                withContext(Dispatchers.Default) {
+                    val numbered = ScreenCapture.annotate(it, elements)
+                    ScreenCapture.dataUrl(numbered).also { numbered.recycle() }
+                }
             }
+            val encode0 = SystemClock.uptimeMillis()
+            var image = if (textTurn) null else encode()
+            val encodeMs = SystemClock.uptimeMillis() - encode0
             val tag = UsageTag(conversationId = null, kind = UsageKind.GUIDE) { charge ->
                 charge.costUsd?.let { spent += it }
             }
+            // Al ritmo veloce la mossa parte appena il modello l'ha scritta, prima che finisca
+            // di rispondere; le mosse delicate (o non dichiarate innocue) aspettano la fine.
+            val earlyAllowed = canAct && pace() == NexusPace.FAST &&
+                (effective == NexusMode.AUTO || (effective == NexusMode.ASK && !automatic))
+            var earlyAction: GuideAction? = null
+            var earlyRun: kotlinx.coroutines.Deferred<Begun?>? = null
+            // Arrivata la risposta intera, decide il percorso normale: una mossa anticipata
+            // che arrivasse dopo partirebbe due volte.
+            var replyIn = false
+            val turnScope = this
+            val onEarly: ((GuideAction) -> Unit)? = if (earlyAllowed) {
+                { candidate ->
+                    turnScope.launch(Dispatchers.Main.immediate) {
+                        if (!replyIn && earlyAction == null && !repeatsMiss(candidate)) {
+                            earlyAction = candidate
+                            earlyRun = turnScope.async { begin(candidate) }
+                        }
+                    }
+                }
+            } else {
+                null
+            }
             val asked0 = SystemClock.uptimeMillis()
-            val reply = runCatching {
-                val prompt = (if (refine) ScreenGuide.refinement(question, goal) else question) +
-                    if (dark) ScreenGuide.DARK_NOTE else ""
-                withContext(tag) { guide.ask(seat, prompt, image, history, mode = effective, elements = elements) }
+            val prompt = (if (refine) ScreenGuide.refinement(question, goal) else question) +
+                if (dark) ScreenGuide.DARK_NOTE else ""
+            val quick = settings.nexusQuickThinking
+            var reply = runCatching {
+                withContext(tag) {
+                    guide.ask(seat, prompt, image, history, mode = effective, elements = elements, quick = quick, onEarly = onEarly)
+                }
             }.getOrElse { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 // Fermato con la G mentre la rete era bloccata: l'errore della chiamata
@@ -832,15 +1013,45 @@ class ScreenGuideService : Service() {
                 say(failure(error))
                 return@launch
             }
+            replyIn = true
             if (!isActive) return@launch
+            // Senza immagine non bastava e non c'era la foto da mandare: se ne fa una.
+            if (image == null && reply.needScreen && earlyRun == null && frame == null) {
+                NexusLog.add("modello", "(senza immagine) chiede di vedere lo schermo")
+                ask(question, automatic = true, typed = typed, refine = refine, forceImage = true)
+                return@launch
+            }
+            // Senza immagine non bastava: la si manda adesso, sulla stessa foto.
+            var askedAgain = false
+            if (image == null && reply.needScreen && earlyRun == null && frame != null) {
+                NexusLog.add("modello", "(senza immagine) chiede di vedere lo schermo")
+                image = encode()
+                askedAgain = true
+                replyIn = false
+                reply = runCatching {
+                    withContext(tag) {
+                        guide.ask(seat, prompt, image, history, mode = effective, elements = elements, quick = quick, onEarly = onEarly)
+                    }
+                }.getOrElse { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    if (!isActive) return@launch
+                    NexusLog.add("errore", error.message ?: error.javaClass.simpleName)
+                    say(failure(error))
+                    return@launch
+                }
+                replyIn = true
+                if (!isActive) return@launch
+            }
+            frame?.recycle()
             last = reply
             lastAskAt = SystemClock.uptimeMillis()
             val seconds = (SystemClock.uptimeMillis() - asked0) / 1000.0
             NexusLog.add(
                 "modello",
-                "(${effective.key}, ${pace().key}, ${elements.size} elementi, ${String.format(java.util.Locale.ROOT, "%.1f", seconds)} s) " +
-                    reply.raw.ifBlank { reply.say },
+                "(${effective.key}, ${pace().key}, ${elements.size} elementi${if (image == null) ", senza immagine" else ""}, " +
+                    "${secs(seconds)} s) " + reply.raw.ifBlank { reply.say },
             )
+            NexusLog.add("tempi", timings(waitMs, shotMs, if (image == null) null else encodeMs, reply, askedAgain))
             NexusLog.add(
                 "mossa",
                 reply.action?.let { a ->
@@ -849,6 +1060,10 @@ class ScreenGuideService : Service() {
                 }
                     ?: if (reply.done) "nessuna: obiettivo raggiunto" else "nessuna: aspetta l'utente",
             )
+            earlyAction?.let { a ->
+                val note = reply.actionMs?.let { " a ${secs(it / 1000.0)} s" }.orEmpty()
+                NexusLog.add("anticipo", "${a.summary()} partita$note, prima che il modello finisse di scrivere")
+            }
             // Nella cronologia la risposta resta nello stesso JSON che si chiede al modello.
             history += GuideTurn(question, reply.copy(then = if (pace().chains) reply.then else emptyList()).memory())
             if (history.size > 12) history.removeAt(0)
@@ -860,9 +1075,9 @@ class ScreenGuideService : Service() {
                 warned = true
                 caption += "\n\n" + getString(R.string.nexus_no_hands)
             }
-            val action = reply.action
+            val action = reply.action ?: earlyAction
             // Due tocchi a vuoto nello stesso punto: al terzo ci si ferma invece di insistere.
-            if (action != null && repeatsMiss(action)) {
+            if (action != null && earlyRun == null && repeatsMiss(action)) {
                 step = 0
                 misses = 0
                 missAt = null
@@ -883,7 +1098,7 @@ class ScreenGuideService : Service() {
             // subito: chiederle il sì sarebbe chiedere due volte. Il sì serve per le mosse
             // che NEXUS decide da solo dopo, e sempre per quelle delicate.
             val asked = !automatic && effective == NexusMode.ASK && !reply.sensitive
-            val waits = action != null && !asked && (effective == NexusMode.ASK || reply.sensitive)
+            val waits = earlyRun == null && action != null && !asked && (effective == NexusMode.ASK || reply.sensitive)
             // In silenzio il pop-up si apre solo se c'è qualcosa per l'utente: una domanda o
             // il risultato (nessuna mossa), un sì da dare, la risposta a quello che ha detto.
             val tell = !silent || action == null || waits || refine || warned || reply.sensitive
@@ -902,11 +1117,21 @@ class ScreenGuideService : Service() {
             if (tell) voice(reply.say)
             updateNotification()
             if (action == null) {
-                if (reply.done) step = 0
+                if (reply.done) {
+                    rememberRoute()
+                    step = 0
+                }
                 return@launch
             }
             val chain = if (pace().chains) reply.then else emptyList()
+            val started = earlyRun
             when {
+                // La mossa è già partita mentre il modello finiva di scrivere: si continua da lì.
+                started != null -> {
+                    val begun = started.await() ?: return@launch
+                    val ran = earlyAction ?: return@launch
+                    finish(ran, begun, if (sameMove(ran, reply.action)) chain else emptyList())
+                }
                 asked || effective == NexusMode.AUTO && !reply.sensitive -> {
                     // Piano: un attimo per far vedere dove sta per toccare. Veloce: tocca e basta.
                     delay(
@@ -971,21 +1196,30 @@ class ScreenGuideService : Service() {
         return dx * dx + dy * dy < NEAR * NEAR
     }
 
+    /** Una mossa eseguita: com'è andata e quanto ci ha messo. */
+    private data class Begun(val failure: String?, val ms: Long)
+
     /**
      * Una mossa sola, poi una nuova foto dello schermo e la decisione dopo.
      * Si ferma da solo dopo [MAX_STEPS] mosse per richiesta.
      */
     private suspend fun perform(action: GuideAction, then: List<GuideAction> = emptyList()) {
+        val begun = begin(action) ?: return
+        finish(action, begun, then)
+    }
+
+    /** La mossa in sé, con le mani di NEXUS. Null se non si può fare (niente mani, troppi passi). */
+    private suspend fun begin(action: GuideAction): Begun? {
         val hands = NexusHands.instance
         if (hands == null) {
             overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.nexus_no_hands), pending = null, countdown = null) }
-            return
+            return null
         }
         step++
         if (step > MAX_STEPS) {
             step = 0
             overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.nexus_too_many, MAX_STEPS), note = "") }
-            return
+            return null
         }
         overlay?.update {
             it.copy(status = GuideStatus.ACTING, note = describe(action) + " · " + getString(R.string.nexus_step, step), step = step)
@@ -999,8 +1233,18 @@ class ScreenGuideService : Service() {
         } else {
             null
         }
+        val started = SystemClock.uptimeMillis()
         val failure = act(hands, action)
-        NexusLog.add("esito", failure ?: "fatto: ${action.summary()}")
+        return Begun(failure, SystemClock.uptimeMillis() - started)
+    }
+
+    /** Dopo la mossa: le mosse in catena, l'attesa che lo schermo si fermi, e il turno dopo. */
+    private suspend fun finish(action: GuideAction, begun: Begun, then: List<GuideAction>) {
+        val hands = NexusHands.instance ?: return
+        val failure = begun.failure
+        lastActType = action.type
+        NexusLog.add("esito", (failure ?: "fatto: ${action.summary()}") + " (${secs(begun.ms / 1000.0)} s)")
+        if (failure != null) routeTainted = true else routeSteps += action
         // L'app non si trova col nome: invece di fermarsi, il modello la cerca nel drawer.
         if (failure != null && action.type == ActType.OPEN_APP && goal.isNotBlank() && missedApps.add(action.app.lowercase())) {
             overlay?.update { it.copy(caption = failure, marks = emptyList()) }
@@ -1017,23 +1261,39 @@ class ScreenGuideService : Service() {
         // Le mosse già decise si fanno di fila: niente foto e niente modello in mezzo.
         val done = arrayListOf(action)
         var previous = action
+        var missing: String? = null
         for (planned in then) {
             if (step >= MAX_STEPS) break
-            settle(previous)
-            val next = relocate(planned) ?: break
+            val waited = settle(previous)
+            val next = relocate(planned)
+            if (next == null) {
+                missing = planned.label.takeIf { it.isNotBlank() }
+                NexusLog.add("catena", "fermata dopo ${secs(waited / 1000.0)} s: non trovo «${planned.label.ifBlank { planned.summary() }}»")
+                break
+            }
             step++
             overlay?.update {
                 it.copy(status = GuideStatus.ACTING, note = describe(next) + " · " + getString(R.string.nexus_step, step), step = step)
             }
+            val t0 = SystemClock.uptimeMillis()
             val missed = act(hands, next)
-            NexusLog.add("esito", (missed ?: "fatto: ${next.summary()}") + " (in catena)")
+            NexusLog.add(
+                "esito",
+                (missed ?: "fatto: ${next.summary()}") + " (in catena, ${secs((SystemClock.uptimeMillis() - t0) / 1000.0)} s)",
+            )
             // Non è andata: decide il modello, guardando lo schermo com'è adesso.
-            if (missed != null) break
+            if (missed != null) {
+                routeTainted = true
+                break
+            }
+            lastActType = next.type
+            routeSteps += next
             done += next
             previous = next
         }
-        settle(previous)
-        ask(ScreenGuide.continuation(done, goal), automatic = true)
+        val waited = settle(previous)
+        NexusLog.add("attesa", "schermo fermo in ${secs(waited / 1000.0)} s")
+        ask(ScreenGuide.continuation(done, goal, missing), automatic = true)
     }
 
     /**
@@ -1046,6 +1306,10 @@ class ScreenGuideService : Service() {
         val hands = NexusHands.instance ?: return null
         val wanted = action.element?.let { id -> lastElements.firstOrNull { it.id == id } }
         val needsPlace = action.type == ActType.TAP || action.type == ActType.LONG_PRESS
+        // Indicata solo per nome: un elemento che doveva comparire dopo le mosse di prima.
+        if (wanted == null && needsPlace && action.target == null && action.label.isNotBlank()) {
+            return findByName(hands, action)
+        }
         if (wanted == null) return if (needsPlace) null else action
         val (w, h, _) = screenSize()
         val snap = withContext(Dispatchers.Default) { runCatching { hands.snapshot(w, h) }.getOrNull() } ?: return null
@@ -1062,18 +1326,33 @@ class ScreenGuideService : Service() {
         return action.copy(element = found.id, target = found.asMark(text = action.label))
     }
 
+    /** Cerca per nome l'elemento di una mossa pianificata; riprova una volta, se lo schermo sta ancora caricando. */
+    private suspend fun findByName(hands: NexusHands, action: GuideAction): GuideAction? {
+        val (w, h, _) = screenSize()
+        repeat(FIND_TRIES) { attempt ->
+            if (attempt > 0) delay(FIND_RETRY_MS)
+            val snap = withContext(Dispatchers.Default) { runCatching { hands.snapshot(w, h) }.getOrNull() } ?: return@repeat
+            val found = ScreenGuide.findByLabel(snap.elements, action.label) ?: return@repeat
+            elementNodes = snap.nodes
+            lastElements = snap.elements
+            screenPrint = ScreenElement.fingerprint(snap.elements)
+            return action.copy(element = found.id, target = found.asMark(text = action.label))
+        }
+        return null
+    }
+
     /**
      * Aspetta che lo schermo smetta di cambiare dopo una mossa, invece di una
      * pausa fissa: di solito bastano pochi decimi di secondo. Al ritmo lento
      * resta la pausa lunga, per seguire con gli occhi.
      */
-    private suspend fun settle(action: GuideAction) {
-        if (action.type == ActType.WAIT) return
+    private suspend fun settle(action: GuideAction): Long {
+        if (action.type == ActType.WAIT) return 0
         val hands = NexusHands.instance
         val pace = pace()
         if (pace == NexusPace.SLOW || hands == null) {
             delay(ACT_SETTLE_MS)
-            return
+            return ACT_SETTLE_MS
         }
         val big = action.type == ActType.OPEN_APP || action.type == ActType.APP_DRAWER ||
             action.type == ActType.HOME || action.type == ActType.BACK
@@ -1092,12 +1371,38 @@ class ScreenGuideService : Service() {
             val print = withContext(Dispatchers.Default) {
                 runCatching { ScreenElement.fingerprint(hands.snapshot(w, h).elements) }.getOrNull()
             }
-            if (!first && print == previous) return
+            if (!first && print == previous) return SystemClock.uptimeMillis() - started
             first = false
             previous = print
             delay(SETTLE_POLL_MS)
         }
+        return SystemClock.uptimeMillis() - started
     }
+
+    private fun secs(value: Double) = String.format(java.util.Locale.ROOT, "%.2f", value)
+
+    /** La riga «tempi» del registro: dove è andato il tempo di questo turno. */
+    private fun timings(waitMs: Long, shotMs: Long, encodeMs: Long?, reply: GuideReply, again: Boolean): String = buildString {
+        append("foto ").append(secs((waitMs + shotMs) / 1000.0)).append(" s")
+        append(" (attesa ").append(secs(waitMs / 1000.0)).append(" + scatto ").append(secs(shotMs / 1000.0)).append(')')
+        append(" · ")
+        if (encodeMs == null) append("senza immagine") else append("immagine ").append(secs(encodeMs / 1000.0)).append(" s")
+        if (again) append(" (chiesta dopo)")
+        val t = reply.timing
+        if (t != null) {
+            append(" · modello ").append(secs(t.totalMs / 1000.0)).append(" s")
+            append(" (primo testo ").append(secs(t.firstMs / 1000.0)).append(" s")
+            reply.actionMs?.let { append(", mossa partita a ").append(secs(it / 1000.0)).append(" s") }
+            append(')')
+            append(" · pensiero ").append(t.thinking)
+            if (t.reasoningChars > 0) append(" (ha ragionato lo stesso: ").append(t.reasoningChars).append(" caratteri)")
+        }
+    }
+
+    /** La mossa partita in anticipo è quella della risposta finita (stesso tipo e stesso bersaglio). */
+    private fun sameMove(a: GuideAction, b: GuideAction?): Boolean =
+        b != null && a.type == b.type && a.element == b.element && a.label == b.label && a.text == b.text &&
+            a.app == b.app && a.direction == b.direction
 
     /** Esegue la mossa con le mani di NEXUS; null se è andata, altrimenti cosa dire. */
     private suspend fun act(hands: NexusHands, action: GuideAction): String? {
@@ -1415,6 +1720,12 @@ class ScreenGuideService : Service() {
         private const val ANSWER_MS = 60_000L
         private const val MUSIC_POLL_MS = 1_500L
         private const val FAST_CAPTURE_MS = 120L
+
+        /** Da quanti elementi in su, dopo una mossa, l'elenco basta senza immagine. */
+        private const val TEXT_MIN_ELEMENTS = 8
+        private const val FIND_TRIES = 2
+        private const val FIND_RETRY_MS = 400L
+        private const val PARTIAL_STABLE_MS = 350L
         private const val NORMAL_PREVIEW_MS = 200L
         private const val FAST_SETTLE_MIN_MS = 200L
         private const val NORMAL_SETTLE_MIN_MS = 350L

@@ -438,6 +438,12 @@ data class AppSettings(
     val nexusPace: String = "fast",
     /** Ascolta la parola «Nexus» sempre, anche a schermo spento (sherpa-onnx, sul telefono). */
     val nexusWake: Boolean = false,
+    /** Il modello di NEXUS pensa poco o niente: risposte in uno-due secondi invece di dieci. */
+    val nexusQuickThinking: Boolean = true,
+    /** Dopo una mossa, se l'elenco degli elementi basta, il turno va senza screenshot. */
+    val nexusTextTurns: Boolean = true,
+    /** Le sequenze riuscite si ricordano e si rifanno da sole alla stessa richiesta. */
+    val nexusRoutes: Boolean = true,
     /** Quanto è facile svegliarlo: "low", "normal", "high". */
     val nexusWakeSensitivity: String = "normal",
 ) {
