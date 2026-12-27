@@ -554,4 +554,6 @@
     <string name="nexus_routes_why">Quando un compito riesce, NEXUS ricorda le mosse. La volta dopo, alla stessa richiesta, le rifà subito e chiede al modello solo di controllare. Non ricorda mai mosse delicate (inviare, pagare, eliminare).</string>
     <string name="nexus_routes_forget">Dimentica le strade ricordate (%1$d)</string>
     <string name="nexus_log_share">Condividi</string>
+    <string name="nexus_access_title">Il modello che guarda lo schermo</string>
+    <string name="nexus_access_why">NEXUS usa un modello di intelligenza artificiale che vede le immagini, con la tua chiave: paghi tu il provider, di solito meno di un centesimo a domanda. Il modo più semplice è entrare con OpenRouter: un tocco e la chiave arriva da sola.</string>
 </resources>

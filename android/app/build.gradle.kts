@@ -29,15 +29,38 @@ android {
         applicationId = "com.lucio.guzzobot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 63
-        versionName = "7.8.4"
+        versionCode = 64
+        versionName = "7.8.5"
         manifestPlaceholders["appLabel"] = "@string/app_name"
+        buildConfigField("boolean", "NEXUS_ONLY", "false")
+        buildConfigField("String", "APP_SCHEME", "\"guzzobot\"")
+        manifestPlaceholders["appScheme"] = "guzzobot"
         // -Pstandalone: una copia a parte, con dati suoi, che si installa
         // accanto a quella normale senza toccarla. Serve a provare una
         // versione senza rischiare chat e chiavi di quella di tutti i giorni.
         if (project.hasProperty("standalone")) {
             applicationId = "com.lucio.guzzobot.standalone"
             manifestPlaceholders["appLabel"] = "GUZZOBOT bis"
+        }
+    }
+
+    // Due app dallo stesso codice: GUZZOBOT intero, e NEXUS da solo (pacchetto,
+    // nome e icona suoi) da dare a chi deve provare l'agente senza la chat.
+    flavorDimensions += "app"
+    productFlavors {
+        create("guzzobot") {
+            dimension = "app"
+        }
+        create("nexus") {
+            dimension = "app"
+            applicationId = "com.lucio.nexus"
+            versionCode = 1
+            versionName = "1.0"
+            manifestPlaceholders["appLabel"] = "NEXUS"
+            buildConfigField("boolean", "NEXUS_ONLY", "true")
+            // Il ritorno dal browser con uno schema suo: con GUZZOBOT installato accanto non si confondono.
+            buildConfigField("String", "APP_SCHEME", "\"nexusapp\"")
+            manifestPlaceholders["appScheme"] = "nexusapp"
         }
     }
 
@@ -88,7 +111,7 @@ android {
             // Le prove d'interfaccia girano una volta sola, in debug: è lì che
             // c'è l'activity vuota che le ospita, e ripeterle in release non
             // proverebbe niente di diverso.
-            if (test.name == "testReleaseUnitTest") test.exclude("**/stress/**")
+            if (test.name.endsWith("ReleaseUnitTest")) test.exclude("**/stress/**")
         }
     }
     packaging {

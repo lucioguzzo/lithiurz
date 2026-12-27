@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  NEXUS da solo: la stessa app di GUZZOBOT, ma all'apertura c'è solo la scheda
+  di NEXUS. Niente condivisioni né agenti regalati, e una sola icona nel drawer.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.GuzzoBot"
+            tools:node="replace">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Senza l'icona nel drawer: qui l'icona «NEXUS» è già l'app. Restano assistente e scorciatoie. -->
+        <activity
+            android:name=".service.guide.NexusLaunchActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:icon="@drawable/ic_nexus_shortcut"
+            android:label="@string/guide_title"
+            android:taskAffinity="com.lucio.nexus.launch"
+            android:theme="@style/Theme.GuzzoBot.Launch"
+            tools:node="replace">
+            <intent-filter>
+                <action android:name="com.lucio.guzzobot.nexus.LAUNCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

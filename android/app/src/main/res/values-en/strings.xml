@@ -552,4 +552,6 @@
     <string name="nexus_routes_why">When a task succeeds, NEXUS remembers the moves. Next time, for the same request, it replays them at once and only asks the model to check. It never remembers sensitive moves (send, pay, delete).</string>
     <string name="nexus_routes_forget">Forget remembered routes (%1$d)</string>
     <string name="nexus_log_share">Share</string>
+    <string name="nexus_access_title">The model that looks at the screen</string>
+    <string name="nexus_access_why">NEXUS uses an AI model that can see images, with your own key: you pay the provider, usually less than a cent per question. The easiest way is to sign in with OpenRouter: one tap and the key arrives by itself.</string>
 </resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NEXUS da solo: gli stessi testi, senza parlare di GUZZOBOT. -->
+<resources>
+    <string name="openrouter_page_body">Go back to NEXUS: the connection completes by itself.</string>
+    <string name="openrouter_page_back">Back to NEXUS</string>
+    <string name="nexus_perm_hands_why">Only needed if you want NEXUS to tap, type and scroll for you. Find “NEXUS” among the installed services and turn it on.</string>
+    <string name="nexus_hands_label">NEXUS</string>
+    <string name="nexus_hands_description">Lets NEXUS, the on-screen agent, tap, type and scroll for you when you ask. It works only while NEXUS is running, one move at a time, and asks you before delicate actions. It does not read the screen in the background.</string>
+    <string name="nexus_shizuku_why">Shizuku is a free Play Store app: started with Wireless debugging, it lets you run from the phone the same commands you would run from a PC. NEXUS uses it once, when you ask, to lift the block and turn NEXUS on in Accessibility. You can uninstall it afterwards. It also takes the permission to turn NEXUS back on if Android turns it off.</string>
+    <string name="nexus_shizuku_step_allow">Come back here and allow NEXUS to use Shizuku.</string>
+    <string name="nexus_shizuku_allow">Allow NEXUS in Shizuku</string>
+    <string name="nexus_anywhere_title">Start it without opening the app</string>
+    <string name="nexus_pin_failed">The launcher didn\'t accept the icon: long-press the NEXUS icon and drag «NEXUS» to the Home screen.</string>
+    <string name="nexus_anywhere_longpress">Long-pressing the NEXUS icon also shows the shortcut that starts it listening right away.</string>
+    <string name="nexus_assistant_why">Pick NEXUS as “Digital assistant app”. Then holding the power button (or the assistant gesture) makes NEXUS listen, also from the lock screen after unlocking.</string>
+    <string name="nexus_wake_battery">Exclude NEXUS from battery saving</string>
+    <string name="nexus_wake_battery_why">Otherwise the phone may stop listening when it is in your pocket. After a reboot, open NEXUS once to turn it back on.</string>
+    <string name="nexus_keeper_off">Android may turn NEXUS off in Accessibility: after an update, or when the phone force-closes the app. With Shizuku (below, just once) NEXUS turns it back on by itself.</string>
+</resources>

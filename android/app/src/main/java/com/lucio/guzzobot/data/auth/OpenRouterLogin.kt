@@ -1,5 +1,6 @@
 package com.lucio.guzzobot.data.auth
 
+import com.lucio.guzzobot.BuildConfig
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -91,7 +92,7 @@ class OpenRouterLogin(
     }
 
     companion object {
-        const val KEY_LABEL = "GUZZOBOT"
+        val KEY_LABEL = if (BuildConfig.NEXUS_ONLY) "NEXUS" else "GUZZOBOT"
         private val JSON_TYPE = "application/json".toMediaType()
     }
 }
@@ -198,7 +199,7 @@ class LoopbackCallback private constructor(private val sockets: List<ServerSocke
         fun page(title: String, message: String, button: String): String {
             fun esc(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             return """<!doctype html><html lang="it"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>GUZZOBOT</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${if (BuildConfig.NEXUS_ONLY) "NEXUS" else "GUZZOBOT"}</title>
 <style>body{font-family:system-ui,sans-serif;background:#faf9f5;color:#1f1e1d;margin:0;padding:48px 24px;text-align:center}
 @media (prefers-color-scheme:dark){body{background:#262624;color:#f5f4ef}}
 h1{font-size:22px;margin:0 0 12px}p{font-size:16px;line-height:1.5;margin:0 0 28px}
@@ -208,6 +209,6 @@ a{display:inline-block;background:#d97757;color:#fff;text-decoration:none;paddin
         }
 
         /** Riporta nell'app: lo intercetta OAuthRedirectActivity, che si chiude subito. */
-        const val BACK = "guzzobot://oauth?back=1"
+        val BACK = BuildConfig.APP_SCHEME + "://oauth?back=1"
     }
 }

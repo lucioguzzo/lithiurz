@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NEXUS da solo: gli stessi testi, senza parlare di GUZZOBOT. -->
+<resources>
+    <string name="app_name" translatable="false">NEXUS</string>
+    <string name="openrouter_page_body">Torna a NEXUS: il collegamento si completa da solo.</string>
+    <string name="openrouter_page_back">Torna a NEXUS</string>
+    <string name="nexus_perm_hands_why">Serve solo se vuoi che NEXUS tocchi, scriva e scorra per te. Tra i servizi installati cerca «NEXUS» e attivalo.</string>
+    <string name="nexus_hands_label">NEXUS</string>
+    <string name="nexus_hands_description">Permette a NEXUS, l\'agente sullo schermo, di toccare, scrivere e scorrere per te quando glielo chiedi. Lavora solo mentre NEXUS è avviato, una mossa alla volta, e chiede il tuo sì prima delle azioni delicate. Non legge lo schermo in sottofondo.</string>
+    <string name="nexus_shizuku_why">Shizuku è un\'app gratuita del Play Store: avviata col Debug wireless, permette di dare dal telefono gli stessi comandi che si darebbero dal PC. NEXUS la usa una volta sola, quando lo chiedi tu, per togliere il blocco, attivare NEXUS in Accessibilità e prendere il permesso di riaccenderlo da solo se Android lo spegne. Dopo puoi anche disinstallarla.</string>
+    <string name="nexus_shizuku_step_allow">Torna qui e autorizza NEXUS a usare Shizuku.</string>
+    <string name="nexus_shizuku_allow">Autorizza NEXUS in Shizuku</string>
+    <string name="nexus_anywhere_title">Accendilo senza aprire l\'app</string>
+    <string name="nexus_pin_failed">Il launcher non ha accettato l\'icona: tieni premuta l\'icona di NEXUS e trascina «NEXUS» sulla schermata Home.</string>
+    <string name="nexus_anywhere_longpress">Tenendo premuta l\'icona di NEXUS compare anche la scorciatoia che lo fa partire subito in ascolto.</string>
+    <string name="nexus_assistant_why">Scegli NEXUS come «App assistente digitale». Poi, tenendo premuto il tasto di accensione (o col gesto dell\'assistente), NEXUS ti ascolta, anche dalla schermata di blocco dopo lo sblocco.</string>
+    <string name="nexus_wake_battery">Escludi NEXUS dal risparmio energetico</string>
+    <string name="nexus_wake_battery_why">Altrimenti il telefono può chiudere l\'ascolto quando è in tasca. Dopo un riavvio, apri NEXUS una volta per riaccenderlo.</string>
+    <string name="nexus_keeper_off">Android può spegnere NEXUS in Accessibilità: dopo un aggiornamento, o se il telefono chiude l\'app con la forza. Con Shizuku (qui sotto, una volta sola) NEXUS lo riaccende da solo.</string>
+</resources>

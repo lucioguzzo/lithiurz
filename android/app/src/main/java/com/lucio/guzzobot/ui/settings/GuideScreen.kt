@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -88,7 +91,13 @@ import com.lucio.guzzobot.ui.components.GBotMark
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
+fun GuideScreen(
+    viewModel: ChatViewModel,
+    onBack: () -> Unit,
+    /** NEXUS come app a sé: niente freccia indietro, e in più i provider con le chiavi. */
+    standalone: Boolean = false,
+    onOpenProvider: (String) -> Unit = {},
+) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val running by ScreenGuideService.isRunning.collectAsStateWithLifecycle()
@@ -161,8 +170,10 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
+                    if (!standalone) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null)
+                        }
                     }
                 },
                 title = { Text(stringResource(R.string.guide_title), style = MaterialTheme.typography.titleMedium) },
@@ -178,7 +189,18 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 .padding(bottom = 36.dp),
         ) {
             Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                GBotMark(size = 88.dp)
+                if (standalone) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.ic_nexus_foreground),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(androidx.compose.ui.res.colorResource(R.color.nexus_icon_background)),
+                    )
+                } else {
+                    GBotMark(size = 88.dp)
+                }
                 Text(
                     text = stringResource(R.string.guide_intro),
                     style = MaterialTheme.typography.bodyLarge,
@@ -555,6 +577,7 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 )
             }
 
+            if (standalone) ModelAccess(viewModel = viewModel, onOpenProvider = onOpenProvider)
             Text(
                 text = stringResource(R.string.guide_model),
                 style = MaterialTheme.typography.titleSmall,
@@ -659,6 +682,52 @@ fun GuideScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
             StepLog()
         }
     }
+}
+
+/**
+ * Nell'app NEXUS a sé: come dargli un modello. Il modo più semplice è entrare
+ * con OpenRouter (un tocco, la chiave arriva da sola); sotto, i provider con la
+ * loro chiave, per chi ne ha già una (Google, OpenAI, DeepSeek…).
+ */
+@Composable
+private fun ModelAccess(viewModel: ChatViewModel, onOpenProvider: (String) -> Unit) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    Text(
+        text = stringResource(R.string.nexus_access_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    Text(
+        text = stringResource(R.string.nexus_access_why),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OpenRouterLoginCard(viewModel = viewModel, modifier = Modifier.padding(top = 10.dp))
+    settings.providers.forEach { provider ->
+        val key = viewModel.apiKey(provider.id)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onOpenProvider(provider.id) }
+                .padding(vertical = 8.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(provider.name, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = if (key.isNotBlank()) "•••• " + key.takeLast(4) else stringResource(R.string.api_key) + ": —",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    TextButton(onClick = { onOpenProvider("new") }) { Text(stringResource(R.string.add_provider)) }
 }
 
 /** Le strade per accendere NEXUS senza aprire GUZZOBOT. */

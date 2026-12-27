@@ -72,6 +72,18 @@ class MainActivity : ComponentActivity() {
         val openNexus = intent?.getBooleanExtra(EXTRA_OPEN_NEXUS, false) == true
         com.lucio.guzzobot.service.guide.NexusEntry.publish(this)
 
+        // L'app NEXUS a sé: solo la sua scheda e i provider, niente chat né primo avvio di GUZZOBOT.
+        if (BuildConfig.NEXUS_ONLY) {
+            setContent {
+                val viewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
+                val settings by viewModel.settings.collectAsStateWithLifecycle()
+                GuzzoBotTheme(mode = settings.themeMode) {
+                    com.lucio.guzzobot.ui.NexusNavHost(viewModel = viewModel)
+                }
+            }
+            return
+        }
+
         setContent {
             val viewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
             val settings by viewModel.settings.collectAsStateWithLifecycle()

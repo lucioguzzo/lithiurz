@@ -7,6 +7,15 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.8.5 — NEXUS anche come app a sé
+
+Dallo stesso codice ora escono due app:
+
+- **GUZZOBOT** (`dist/guzzobot-*.apk`): tutto come prima.
+- **NEXUS** (`dist/nexus-*.apk`, pacchetto `com.lucio.nexus`): solo l'agente sullo schermo, con nome e icona suoi. Si installa anche accanto a GUZZOBOT senza toccarlo. All'apertura c'è la scheda di NEXUS, e in cima si sceglie il modello: «Accedi con OpenRouter» (un tocco, la chiave arriva da sola) oppure la chiave di un altro provider.
+
+Per compilarle: `assembleGuzzobotRelease` e `assembleNexusRelease`. Le due app hanno numeri di versione separati (NEXUS parte da 1.0).
+
 ## Novità della 7.8.4 — Il registro di NEXUS intero
 
 - Il registro tiene le ultime **3000 righe** (prima 60) e resta sul telefono anche dopo la chiusura dell'app, con la data quando cambia il giorno.
