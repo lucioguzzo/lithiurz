@@ -2,6 +2,7 @@ package com.lucio.guzzobot
 
 import com.lucio.guzzobot.data.guide.ActType
 import com.lucio.guzzobot.data.guide.GuideAction
+import com.lucio.guzzobot.data.guide.LoopWatch
 import com.lucio.guzzobot.data.guide.NexusMode
 import com.lucio.guzzobot.data.guide.QuickCommands
 import com.lucio.guzzobot.data.guide.Quick
@@ -253,6 +254,38 @@ class NexusSpeedTest {
         assertFalse(book.save("tocca li", listOf(GuideAction(ActType.TAP, element = 3))))
         assertFalse(book.save("disegna", listOf(GuideAction(ActType.DRAW))))
         assertEquals(0, book.count)
+    }
+
+    // --- Giri in tondo ---
+
+    private fun tap(label: String) = GuideAction(ActType.TAP, label = label)
+
+    @Test
+    fun `si accorge di Salva Apri Annulla rifatti`() {
+        val watch = LoopWatch()
+        val moves = listOf(tap("Salva"), tap("Apri"), tap("natale.html"), tap("ANNULLA"), tap("ANNULLA"), tap("Salva"), tap("Apri"))
+        val results = moves.map { watch.add(it) }
+        assertTrue(results.dropLast(1).all { it == null })
+        assertEquals("tap «salva», poi tap «apri»", results.last())
+    }
+
+    @Test
+    fun `scorrere o tornare indietro piu volte non e un giro`() {
+        val watch = LoopWatch()
+        val scroll = GuideAction(ActType.SCROLL, direction = "down")
+        val back = GuideAction(ActType.BACK)
+        repeat(8) { assertNull(watch.add(scroll)) }
+        repeat(4) { assertNull(watch.add(back)) }
+    }
+
+    @Test
+    fun `lo stesso pulsante tre volte e un giro`() {
+        val watch = LoopWatch()
+        assertNull(watch.add(tap("Salva")))
+        assertNull(watch.add(GuideAction(ActType.TYPE, text = "ciao")))
+        assertNull(watch.add(tap("Salva")))
+        assertNull(watch.add(GuideAction(ActType.SCROLL, direction = "down")))
+        assertNotNull(watch.add(tap("Salva")))
     }
 
     // --- Voce: comandi dal parziale ---

@@ -35,6 +35,7 @@ import com.lucio.guzzobot.data.guide.GuideAction
 import com.lucio.guzzobot.data.guide.GuideReply
 import com.lucio.guzzobot.data.guide.GuideSeats
 import com.lucio.guzzobot.data.guide.GuideTurn
+import com.lucio.guzzobot.data.guide.LoopWatch
 import com.lucio.guzzobot.data.guide.Mark
 import com.lucio.guzzobot.data.guide.NexusLog
 import com.lucio.guzzobot.data.guide.NexusMode
@@ -160,6 +161,9 @@ class ScreenGuideService : Service() {
      * chiesto): il turno dopo ha l'immagine e il modello ragiona per intero.
      */
     private var trouble = false
+
+    /** Le mosse del compito, per accorgersi quando gira in tondo. */
+    private val loops = LoopWatch()
 
     /** Il turno di prima era senza immagine: due di fila alla cieca no. */
     private var lastBlind = false
@@ -778,6 +782,7 @@ class ScreenGuideService : Service() {
         goalParts += question.trim()
         routeSteps.clear()
         routeTainted = false
+        loops.clear()
         step = 0
         misses = 0
         missAt = null
@@ -865,6 +870,7 @@ class ScreenGuideService : Service() {
                 goalParts += question.trim()
                 routeSteps.clear()
                 routeTainted = false
+                loops.clear()
             } else {
                 routeTainted = true
             }
@@ -1237,6 +1243,7 @@ class ScreenGuideService : Service() {
         step++
         if (step > MAX_STEPS) {
             step = 0
+            NexusLog.add("fermo", "raggiunte $MAX_STEPS mosse per questa richiesta")
             overlay?.update { it.copy(status = GuideStatus.IDLE, caption = getString(R.string.nexus_too_many, MAX_STEPS), note = "") }
             return null
         }
@@ -1321,7 +1328,14 @@ class ScreenGuideService : Service() {
         }
         val waited = settle(previous)
         NexusLog.add("attesa", "schermo fermo in ${secs(waited / 1000.0)} s")
-        ask(ScreenGuide.continuation(done, goal, missing), automatic = true)
+        // Gira in tondo: il turno dopo guarda lo schermo, ragiona per intero e sa di doverlo evitare.
+        val loop = done.firstNotNullOfOrNull { loops.add(it) }
+        if (loop != null) {
+            trouble = true
+            routeTainted = true
+            NexusLog.add("giro", "ripete «$loop»: il prossimo turno ragiona e guarda lo schermo")
+        }
+        ask(ScreenGuide.continuation(done, goal, missing) + (loop?.let { ScreenGuide.loopNote(it) } ?: ""), automatic = true)
     }
 
     /**
@@ -1733,7 +1747,7 @@ class ScreenGuideService : Service() {
         private const val WAIT_MS = 1500L
         private const val QUIET_MS = 900L
         private const val SCROLL_SPAN = 0.45f
-        private const val MAX_STEPS = 25
+        private const val MAX_STEPS = 40
         private const val COUNTDOWN_S = 3
         private const val NEAR = 0.05f
         private const val EAR_GAP_MS = 250L

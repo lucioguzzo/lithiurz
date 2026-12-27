@@ -843,6 +843,12 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
 
         fun continuation(done: GuideAction, goal: String) = continuation(listOf(done), goal)
 
+        /** Aggiunta alla continuazione quando NEXUS rifà le stesse mosse. */
+        fun loopNote(repeated: String) =
+            " ATTENZIONE: hai già fatto «$repeated» poco fa e sei tornato allo stesso punto. Non ripeterlo: " +
+                "guarda bene lo screenshot, capisci perché non ha funzionato e prova un'altra strada, " +
+                "oppure chiedi all'utente."
+
         fun continuation(done: List<GuideAction>, goal: String, missing: String? = null, remembered: Boolean = false) =
             "Ho eseguito: ${done.joinToString(", poi ") { it.summary() }}" +
                 (if (remembered) " (la strada che avevi già percorso per questa stessa richiesta: controlla che sia arrivata dove serve)" else "") +

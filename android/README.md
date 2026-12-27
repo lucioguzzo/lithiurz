@@ -7,6 +7,11 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.8.2 — NEXUS si accorge quando gira in tondo
+
+- **Giri in tondo**: se NEXUS rifà la stessa sequenza di mosse (per esempio Salva → Apri → Annulla, e poi di nuovo Salva → Apri) o tocca lo stesso pulsante tre volte, il turno dopo guarda lo screenshot, ragiona per intero e riceve l'avviso di cambiare strada o chiedere. Scorrere, aspettare e tornare indietro più volte non contano.
+- **Più mosse per richiesta**: il limite passa da 25 a 40, perché ora contano anche le mosse in catena. Quando lo raggiunge, il registro lo dice.
+
 ## Novità della 7.8.1 — Veloce, ma di nuovo sveglio
 
 La 7.8 era veloce ma andava troppo alla cieca. Ora:
