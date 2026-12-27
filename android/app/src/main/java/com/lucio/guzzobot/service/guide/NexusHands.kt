@@ -219,18 +219,61 @@ class NexusHands : AccessibilityService() {
 
     private fun clean(text: String) = text.replace(Regex("""\s+"""), " ").trim().take(MAX_LABEL)
 
+    /**
+     * Com'è andata una scrittura: [written] se il campo ha preso il testo, e
+     * [actual] quello che c'è davvero nel campo quando non coincide (alcune app
+     * aggiungono caratteri, un'estensione, un numero).
+     */
+    data class Typed(val written: Boolean, val actual: String? = null) {
+        val ok: Boolean get() = written && actual == null
+    }
+
     /** Scrive direttamente in un campo indicato (dall'elenco), senza dover toccare prima. */
-    fun typeInto(node: AccessibilityNodeInfo, text: String, submit: Boolean): Boolean {
-        if (!node.refresh() || !node.isEditable) return false
+    fun typeInto(node: AccessibilityNodeInfo, text: String, submit: Boolean): Typed {
+        if (!node.refresh() || !node.isEditable) return Typed(false)
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        return fill(node, text, submit)
+    }
+
+    /**
+     * Scrive e rilegge. Se nel campo non c'è esattamente il testo, ci riprova
+     * svuotandolo prima, poi selezionando tutto e incollando; se ancora non
+     * torna, dice cosa c'è nel campo, così il modello lo sa invece di credere
+     * che sia andata.
+     */
+    private fun fill(field: AccessibilityNodeInfo, text: String, submit: Boolean): Typed {
+        fun set(value: String) = field.performAction(
+            AccessibilityNodeInfo.ACTION_SET_TEXT,
+            Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) },
+        )
+        fun current(): String? = if (field.refresh() && !field.isPassword) field.text?.toString() else null
+        fun matches(): Boolean = current()?.let { it.trim() == text.trim() } ?: true
+        if (!set(text)) return Typed(false)
+        if (!matches()) {
+            set("")
+            set(text)
         }
-        val written = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        if (written && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        if (!matches()) paste(field, text)
+        val actual = current()?.takeIf { it.trim() != text.trim() }
+        if (actual == null && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         }
-        return written
+        return Typed(true, actual)
+    }
+
+    /** Ultimo tentativo: seleziona tutto il campo e incolla il testo dagli appunti. */
+    private fun paste(field: AccessibilityNodeInfo, text: String) {
+        val length = field.text?.length ?: 0
+        val clipboard = getSystemService(android.content.ClipboardManager::class.java) ?: return
+        runCatching { clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXUS", text)) }.onFailure { return }
+        field.performAction(
+            AccessibilityNodeInfo.ACTION_SET_SELECTION,
+            Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, length)
+            },
+        )
+        field.performAction(AccessibilityNodeInfo.ACTION_PASTE)
     }
 
     /** Un clic «da accessibilità»: serve se il tocco col dito non è riuscito a partire. */
@@ -289,19 +332,12 @@ class NexusHands : AccessibilityService() {
      * Scrive nel campo che ha il fuoco (o nel primo campo modificabile che
      * trova) e, se richiesto, preme invio sulla tastiera.
      */
-    fun type(text: String, submit: Boolean): Boolean {
-        val root = rootInActiveWindow ?: return false
+    fun type(text: String, submit: Boolean): Typed {
+        val root = rootInActiveWindow ?: return Typed(false)
         val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
             ?: firstEditable(root)
-            ?: return false
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-        }
-        val written = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        if (written && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-        }
-        return written
+            ?: return Typed(false)
+        return fill(field, text, submit)
     }
 
     private fun firstEditable(node: AccessibilityNodeInfo, depth: Int = 0): AccessibilityNodeInfo? {

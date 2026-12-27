@@ -7,6 +7,12 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.8.3 — NEXUS rilegge quello che scrive
+
+- **Scrittura controllata**: dopo ogni «type» NEXUS rilegge il campo. Se l'app ha cambiato il testo (per esempio «natale.html» diventato «natale.html8»), ci riprova svuotando prima il campo, poi selezionando tutto e incollando. Se ancora non torna, ferma la catena prima di Salva o Invia e dice al modello cosa c'è davvero nel campo.
+- **Correggere riscrivendo**: il modello sa che «type» sostituisce tutto il contenuto del campo, quindi per correggere un nome lo riscrive intero invece di cancellare coi tasti o con tratti sullo schermo.
+- **Più attenzione dopo un giro in tondo**: per i tre turni seguenti NEXUS guarda sempre lo screenshot e ragiona per intero, invece di tornare subito alla cieca.
+
 ## Novità della 7.8.2 — NEXUS si accorge quando gira in tondo
 
 - **Giri in tondo**: se NEXUS rifà la stessa sequenza di mosse (per esempio Salva → Apri → Annulla, e poi di nuovo Salva → Apri) o tocca lo stesso pulsante tre volte, il turno dopo guarda lo screenshot, ragiona per intero e riceve l'avviso di cambiare strada o chiedere. Scorrere, aspettare e tornare indietro più volte non contano.

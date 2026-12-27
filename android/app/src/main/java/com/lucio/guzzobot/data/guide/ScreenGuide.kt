@@ -843,6 +843,12 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
 
         fun continuation(done: GuideAction, goal: String) = continuation(listOf(done), goal)
 
+        /** Aggiunta alla continuazione quando il campo non ha preso il testo così com'era. */
+        fun typedNote(wanted: String, got: String) =
+            " ATTENZIONE: ho scritto «${wanted.take(60)}» ma nel campo ora c'è «$got»: l'app ha cambiato il testo. " +
+                "Non toccare ancora Salva o Invia: guarda il campo e decidi come sistemarlo (per esempio " +
+                "scrivi solo la parte senza quello che l'app aggiunge da sola), oppure chiedi all'utente."
+
         /** Aggiunta alla continuazione quando NEXUS rifà le stesse mosse. */
         fun loopNote(repeated: String) =
             " ATTENZIONE: hai già fatto «$repeated» poco fa e sei tornato allo stesso punto. Non ripeterlo: " +
@@ -913,7 +919,9 @@ class ScreenGuide(private val chatApi: ChatApi, private val json: Json) {
             Mosse:
             - {"type": "tap", "element": 12, "label": "nome breve dell'elemento"} (oppure "box": [...] se non è nell'elenco)
             - {"type": "long_press", "element": 12, "label": "..."}
-            - {"type": "type", "text": "testo da scrivere", "element": campo (se non è già attivo), "submit": true se poi va inviato o cercato}
+            - {"type": "type", "text": "testo da scrivere", "element": campo (se non è già attivo), "submit": true se poi va inviato o cercato}:
+              sostituisce tutto il contenuto del campo. Per correggere un testo sbagliato riscrivilo
+              intero con "type": non cancellare a mano coi tasti della tastiera né con "draw".
             - {"type": "scroll", "direction": "down|up|left|right"}: "direction" è dove vuoi vedere
               altro contenuto ("down" mostra quello più in basso). Si fa a metà schermo: non apre
               l'elenco delle app né la tendina delle notifiche.

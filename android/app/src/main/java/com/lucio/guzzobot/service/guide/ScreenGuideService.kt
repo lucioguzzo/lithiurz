@@ -162,6 +162,12 @@ class ScreenGuideService : Service() {
      */
     private var trouble = false
 
+    /** Turni ancora da fare con immagine e ragionamento pieno, dopo un giro in tondo. */
+    private var careful = 0
+
+    /** Dopo l'ultima scrittura, il testo che c'è davvero nel campo se non è quello voluto. */
+    private var typedOther: String? = null
+
     /** Le mosse del compito, per accorgersi quando gira in tondo. */
     private val loops = LoopWatch()
 
@@ -871,6 +877,7 @@ class ScreenGuideService : Service() {
                 routeSteps.clear()
                 routeTainted = false
                 loops.clear()
+                careful = 0
             } else {
                 routeTainted = true
             }
@@ -955,8 +962,9 @@ class ScreenGuideService : Service() {
             // immagine: si legge prima. Se gli serve vederla, la chiede e gliela si manda.
             // Mai due turni di fila alla cieca, mai su una schermata nuova (app aperta, home,
             // disegno) e mai dopo un intoppo: lì il modello deve vedere.
-            val troubled = trouble
+            val troubled = trouble || careful > 0
             trouble = false
+            if (careful > 0) careful--
             val textTurn = settings.nexusTextTurns && automatic && !forceImage && effective.acts &&
                 !troubled && !lastBlind && lastActType !in LOOK_AFTER && elements.size >= TEXT_MIN_ELEMENTS &&
                 (frame == null || !ScreenCapture.looksBlank(frame))
@@ -1293,8 +1301,23 @@ class ScreenGuideService : Service() {
         val done = arrayListOf(action)
         var previous = action
         var missing: String? = null
+        var wrongText: Pair<String, String>? = null
+        fun checkTyped(move: GuideAction): Boolean {
+            val other = typedOther ?: return false
+            typedOther = null
+            if (move.type != ActType.TYPE) return false
+            wrongText = move.text to other
+            trouble = true
+            NexusLog.add("scrittura", "nel campo c'è «$other» invece di «${move.text.take(60)}»")
+            return true
+        }
+        val stopNow = checkTyped(action)
         // Un «wait» in fondo alla catena non serve: dopo si aspetta comunque lo schermo fermo.
-        val planned0 = if (then.lastOrNull()?.type == ActType.WAIT) then.dropLast(1) else then
+        val planned0 = when {
+            stopNow -> emptyList()
+            then.lastOrNull()?.type == ActType.WAIT -> then.dropLast(1)
+            else -> then
+        }
         for (planned in planned0) {
             if (step >= MAX_STEPS) break
             val waited = settle(previous)
@@ -1325,6 +1348,7 @@ class ScreenGuideService : Service() {
             routeSteps += next
             done += next
             previous = next
+            if (checkTyped(next)) break
         }
         val waited = settle(previous)
         NexusLog.add("attesa", "schermo fermo in ${secs(waited / 1000.0)} s")
@@ -1332,10 +1356,16 @@ class ScreenGuideService : Service() {
         val loop = done.firstNotNullOfOrNull { loops.add(it) }
         if (loop != null) {
             trouble = true
+            careful = CAREFUL_TURNS
             routeTainted = true
             NexusLog.add("giro", "ripete «$loop»: il prossimo turno ragiona e guarda lo schermo")
         }
-        ask(ScreenGuide.continuation(done, goal, missing) + (loop?.let { ScreenGuide.loopNote(it) } ?: ""), automatic = true)
+        ask(
+            ScreenGuide.continuation(done, goal, missing) +
+                (wrongText?.let { (wanted, got) -> ScreenGuide.typedNote(wanted, got) } ?: "") +
+                (loop?.let { ScreenGuide.loopNote(it) } ?: ""),
+            automatic = true,
+        )
     }
 
     /**
@@ -1469,12 +1499,18 @@ class ScreenGuideService : Service() {
                 ActType.TYPE -> {
                     // Il campo indicato col numero si riempie direttamente, senza toccarlo.
                     val node = action.element?.let { elementNodes[it] }
-                    if (node != null && hands.typeInto(node, action.text, action.submit)) return null
-                    action.target?.let {
-                        hands.tap(x(it), y(it))
-                        delay(FOCUS_MS)
+                    var typed = node?.let { hands.typeInto(it, action.text, action.submit) }
+                    if (typed?.written != true) {
+                        action.target?.let {
+                            hands.tap(x(it), y(it))
+                            delay(FOCUS_MS)
+                        }
+                        typed = hands.type(action.text, action.submit)
                     }
-                    if (hands.type(action.text, action.submit)) null else getString(R.string.nexus_no_field)
+                    // Il campo non contiene quello che si voleva: non è un errore che ferma
+                    // tutto, ma la catena si interrompe e il modello lo sa, con il testo vero.
+                    typedOther = typed.actual?.take(120)
+                    if (typed.written) null else getString(R.string.nexus_no_field)
                 }
                 ActType.SCROLL -> {
                     val cx = action.target?.let(::x) ?: (w / 2f)
@@ -1765,6 +1801,9 @@ class ScreenGuideService : Service() {
 
         /** Da quanti elementi in su, dopo una mossa, l'elenco basta senza immagine. */
         private const val TEXT_MIN_ELEMENTS = 12
+
+        /** Dopo un giro in tondo, per quanti turni si guarda e si ragiona per intero. */
+        private const val CAREFUL_TURNS = 3
 
         /** Dopo queste mosse lo schermo è nuovo: il turno dopo ha sempre l'immagine. */
         private val LOOK_AFTER = setOf(ActType.OPEN_APP, ActType.HOME, ActType.APP_DRAWER, ActType.DRAW, ActType.BACK)
