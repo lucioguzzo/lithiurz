@@ -12,7 +12,7 @@ import com.lucio.guzzobot.ui.settings.ProviderScreen
 
 /** L'app NEXUS a sé: la scheda di NEXUS e, da lì, la pagina di un provider. */
 @Composable
-fun NexusNavHost(viewModel: ChatViewModel) {
+fun NexusNavHost(viewModel: ChatViewModel, incomingInvite: String? = null) {
     val navController = rememberNavController()
     NavHost(navController = navController, startDestination = Routes.GUIDE) {
         composable(Routes.GUIDE) {
@@ -21,6 +21,7 @@ fun NexusNavHost(viewModel: ChatViewModel) {
                 onBack = {},
                 standalone = true,
                 onOpenProvider = { id -> navController.navigate("${Routes.PROVIDER}/$id") },
+                incomingInvite = incomingInvite,
             )
         }
         composable(

@@ -34,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import com.lucio.guzzobot.data.guide.NexusInvite
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +99,8 @@ fun GuideScreen(
     /** NEXUS come app a sé: niente freccia indietro, e in più i provider con le chiavi. */
     standalone: Boolean = false,
     onOpenProvider: (String) -> Unit = {},
+    /** Un invito arrivato con un link o un messaggio condiviso: si chiede se accettarlo. */
+    incomingInvite: String? = null,
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -577,7 +581,7 @@ fun GuideScreen(
                 )
             }
 
-            if (standalone) ModelAccess(viewModel = viewModel, onOpenProvider = onOpenProvider)
+            if (standalone) ModelAccess(viewModel = viewModel, onOpenProvider = onOpenProvider, incomingInvite = incomingInvite)
             Text(
                 text = stringResource(R.string.guide_model),
                 style = MaterialTheme.typography.titleSmall,
@@ -679,6 +683,8 @@ fun GuideScreen(
 
             Anywhere(handsOk = handsOk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
 
+            InviteFriend(viewModel = viewModel)
+
             StepLog()
         }
     }
@@ -690,8 +696,33 @@ fun GuideScreen(
  * loro chiave, per chi ne ha già una (Google, OpenAI, DeepSeek…).
  */
 @Composable
-private fun ModelAccess(viewModel: ChatViewModel, onOpenProvider: (String) -> Unit) {
+private fun ModelAccess(viewModel: ChatViewModel, onOpenProvider: (String) -> Unit, incomingInvite: String?) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // L'invito da accettare: quello arrivato col link, o quello incollato col pulsante.
+    var invite by remember(incomingInvite) { mutableStateOf(NexusInvite.read(incomingInvite)) }
+    invite?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { invite = null },
+            title = { Text(stringResource(R.string.nexus_invite_received_title)) },
+            text = {
+                Text(
+                    if (pending.from.isNotBlank()) {
+                        stringResource(R.string.nexus_invite_received, pending.from)
+                    } else {
+                        stringResource(R.string.nexus_invite_received_anon)
+                    },
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.acceptInvite(pending)
+                    invite = null
+                }) { Text(stringResource(R.string.nexus_invite_accept)) }
+            },
+            dismissButton = { TextButton(onClick = { invite = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     Text(
         text = stringResource(R.string.nexus_access_title),
         style = MaterialTheme.typography.titleSmall,
@@ -702,7 +733,27 @@ private fun ModelAccess(viewModel: ChatViewModel, onOpenProvider: (String) -> Un
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    OpenRouterLoginCard(viewModel = viewModel, modifier = Modifier.padding(top = 10.dp))
+    val gifter = settings.nexusInviteFrom.takeIf { it.isNotBlank() && viewModel.apiKey("openrouter").isNotBlank() }
+    if (gifter != null) {
+        Text(
+            text = if (gifter == "?") stringResource(R.string.nexus_invite_active_anon) else stringResource(R.string.nexus_invite_active, gifter),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+    } else {
+        OutlinedButton(
+            onClick = {
+                val found = NexusInvite.read(clipboardContents(context))
+                if (found != null) invite = found else Toast.makeText(context, R.string.nexus_invite_none, Toast.LENGTH_LONG).show()
+            },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp),
+        ) { Text(stringResource(R.string.nexus_invite_have)) }
+        OpenRouterLoginCard(viewModel = viewModel, modifier = Modifier.padding(top = 10.dp))
+    }
     settings.providers.forEach { provider ->
         val key = viewModel.apiKey(provider.id)
         Row(
@@ -728,6 +779,128 @@ private fun ModelAccess(viewModel: ChatViewModel, onOpenProvider: (String) -> Un
         }
     }
     TextButton(onClick = { onOpenProvider("new") }) { Text(stringResource(R.string.add_provider)) }
+}
+
+/**
+ * «Invita un amico»: un link (e un QR) con una chiave OpenRouter a parte e il
+ * proprio nome. La chiave resta su questo telefono, nel deposito cifrato.
+ */
+@Composable
+private fun InviteFriend(viewModel: ChatViewModel) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    Text(
+        text = stringResource(R.string.nexus_invite_title),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(top = 24.dp),
+    )
+    Text(
+        text = stringResource(R.string.nexus_invite_why),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedButton(
+        onClick = { open = true },
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.padding(top = 8.dp),
+    ) { Text(stringResource(R.string.nexus_invite_button)) }
+    if (open) InviteDialog(viewModel = viewModel, savedName = settings.nexusInviterName, onDismiss = { open = false })
+}
+
+@Composable
+private fun InviteDialog(viewModel: ChatViewModel, savedName: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf(savedName) }
+    var key by remember { mutableStateOf(viewModel.inviteKey()) }
+    val valid = NexusInvite.isOpenRouterKey(key)
+    val message = remember(key, name) { NexusInvite.message(key, name) }
+    val matrix = remember(key, name) { NexusInvite.link(key, name)?.let(::qrMatrix) }
+    fun keep() {
+        viewModel.setInviteKey(key)
+        viewModel.setNexusInviterName(name)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.nexus_invite_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.nexus_invite_key_why),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(NexusInvite.MAX_FROM) },
+                    label = { Text(stringResource(R.string.nexus_invite_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it.trim() },
+                    label = { Text(stringResource(R.string.nexus_invite_key)) },
+                    singleLine = true,
+                    isError = key.isNotBlank() && !valid,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (key.isNotBlank() && !valid) {
+                    Text(
+                        text = stringResource(R.string.nexus_invite_key_bad),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (matrix != null && message != null) {
+                    QrCode(matrix, modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .align(Alignment.CenterHorizontally))
+                    Text(
+                        text = stringResource(R.string.nexus_invite_qr_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = {
+                            keep()
+                            shareTo(context, message, WHATSAPP)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.gift_whatsapp)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                keep()
+                                shareTo(context, message, null)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(R.string.gift_other)) }
+                        OutlinedButton(
+                            onClick = {
+                                keep()
+                                copy(context, message)
+                                Toast.makeText(context, R.string.gift_copied, Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(R.string.gift_copy)) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (valid) keep()
+                onDismiss()
+            }) { Text(stringResource(R.string.close)) }
+        },
+    )
 }
 
 /** Le strade per accendere NEXUS senza aprire GUZZOBOT. */

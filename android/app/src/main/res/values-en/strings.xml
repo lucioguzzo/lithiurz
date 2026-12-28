@@ -554,4 +554,23 @@
     <string name="nexus_log_share">Share</string>
     <string name="nexus_access_title">The model that looks at the screen</string>
     <string name="nexus_access_why">NEXUS uses an AI model that can see images, with your own key: you pay the provider, usually less than a cent per question. The easiest way is to sign in with OpenRouter: one tap and the key arrives by itself.</string>
+    <string name="nexus_credit_gift_over">The credit %1$s gave you has run out: ask them to top it up. As soon as they do, NEXUS works again: just tell me what to do.</string>
+    <string name="nexus_credit_gift_over_anon">The credit you were given has run out: ask whoever invited you to top it up. As soon as they do, NEXUS works again.</string>
+    <string name="nexus_credit_over">The provider credit has run out: top it up (on OpenRouter: openrouter.ai, Credits) and try again.</string>
+    <string name="nexus_invite_title">Invite a friend</string>
+    <string name="nexus_invite_why">Send NEXUS to a friend with one of your OpenRouter keys already inside: they set up and pay nothing. To top it up, just raise the key limit on OpenRouter.</string>
+    <string name="nexus_invite_button">Create an invite</string>
+    <string name="nexus_invite_key_why">Use a separate key, made just for friends, with a credit limit (on openrouter.ai, Keys): whoever has the invite can read the key. If it leaks, revoke it without touching yours. The key stays only on this phone.</string>
+    <string name="nexus_invite_name">Your name (your friend sees it)</string>
+    <string name="nexus_invite_key">OpenRouter key to give (sk-or-…)</string>
+    <string name="nexus_invite_key_bad">This doesn\'t look like an OpenRouter key: it must start with «sk-or-».</string>
+    <string name="nexus_invite_qr_hint">Your friend can scan the QR with the camera after installing NEXUS. Or send them the message together with the NEXUS file.</string>
+    <string name="nexus_invite_have">I have an invite</string>
+    <string name="nexus_invite_none">There is no invite on the clipboard: copy the whole message you received and tap «I have an invite» again.</string>
+    <string name="nexus_invite_received_title">An invite to NEXUS</string>
+    <string name="nexus_invite_received">%1$s is giving you NEXUS: they pay for the questions, with their OpenRouter key. Accept?</string>
+    <string name="nexus_invite_received_anon">Someone is giving you NEXUS: they pay for the questions, with their OpenRouter key. Accept?</string>
+    <string name="nexus_invite_accept">Accept</string>
+    <string name="nexus_invite_active">Ready: %1$s pays for the questions.</string>
+    <string name="nexus_invite_active_anon">Ready: you are using the key you were given.</string>
 </resources>

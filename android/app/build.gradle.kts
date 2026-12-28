@@ -29,8 +29,8 @@ android {
         applicationId = "com.lucio.guzzobot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 64
-        versionName = "7.8.5"
+        versionCode = 65
+        versionName = "7.8.6"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         buildConfigField("boolean", "NEXUS_ONLY", "false")
         buildConfigField("String", "APP_SCHEME", "\"guzzobot\"")
@@ -54,8 +54,8 @@ android {
         create("nexus") {
             dimension = "app"
             applicationId = "com.lucio.nexus"
-            versionCode = 1
-            versionName = "1.0"
+            versionCode = 2
+            versionName = "1.1"
             manifestPlaceholders["appLabel"] = "NEXUS"
             buildConfigField("boolean", "NEXUS_ONLY", "true")
             // Il ritorno dal browser con uno schema suo: con GUZZOBOT installato accanto non si confondono.

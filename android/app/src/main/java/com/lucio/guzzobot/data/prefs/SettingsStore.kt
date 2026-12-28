@@ -84,6 +84,8 @@ class SettingsStore(context: Context, private val json: Json) {
         val nexusQuickThinking = booleanPreferencesKey("nexus_quick_thinking")
         val nexusTextTurns = booleanPreferencesKey("nexus_text_turns")
         val nexusRoutes = booleanPreferencesKey("nexus_routes")
+        val nexusInviteFrom = stringPreferencesKey("nexus_invite_from")
+        val nexusInviterName = stringPreferencesKey("nexus_inviter_name")
         val nexusWakeSensitivity = stringPreferencesKey("nexus_wake_sensitivity")
     }
 
@@ -180,6 +182,8 @@ class SettingsStore(context: Context, private val json: Json) {
             nexusQuickThinking = prefs[Keys.nexusQuickThinking] ?: true,
             nexusTextTurns = prefs[Keys.nexusTextTurns] ?: true,
             nexusRoutes = prefs[Keys.nexusRoutes] ?: true,
+            nexusInviteFrom = prefs[Keys.nexusInviteFrom].orEmpty(),
+            nexusInviterName = prefs[Keys.nexusInviterName].orEmpty(),
             nexusWakeSensitivity = prefs[Keys.nexusWakeSensitivity] ?: "normal",
         )
     }
@@ -211,6 +215,8 @@ class SettingsStore(context: Context, private val json: Json) {
     suspend fun setNexusQuickThinking(value: Boolean) = store.edit { it[Keys.nexusQuickThinking] = value }
     suspend fun setNexusTextTurns(value: Boolean) = store.edit { it[Keys.nexusTextTurns] = value }
     suspend fun setNexusRoutes(value: Boolean) = store.edit { it[Keys.nexusRoutes] = value }
+    suspend fun setNexusInviteFrom(value: String) = store.edit { it[Keys.nexusInviteFrom] = value }
+    suspend fun setNexusInviterName(value: String) = store.edit { it[Keys.nexusInviterName] = value }
     suspend fun setNexusWakeSensitivity(value: String) = store.edit { it[Keys.nexusWakeSensitivity] = value }
 
     suspend fun setActiveModel(providerId: String, model: String) = store.edit {

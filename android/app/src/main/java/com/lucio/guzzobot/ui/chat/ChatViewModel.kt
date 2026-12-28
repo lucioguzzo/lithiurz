@@ -2474,6 +2474,8 @@ class ChatViewModel(
      */
     private suspend fun connectOpenRouter(key: String) {
         secretStore.setApiKey(OPENROUTER, key.trim())
+        // Una chiave propria: non c'è più nessuno a cui chiedere di ricaricare (l'invito lo rimette subito dopo).
+        settingsStore.setNexusInviteFrom("")
         val current = settings.value.providers
         val catalogued = Providers.defaults.first { it.id == OPENROUTER }
         val provider = current.firstOrNull { it.id == OPENROUTER }
@@ -2834,6 +2836,20 @@ class ChatViewModel(
     fun setNexusQuickThinking(value: Boolean) = viewModelScope.launch { settingsStore.setNexusQuickThinking(value) }
     fun setNexusTextTurns(value: Boolean) = viewModelScope.launch { settingsStore.setNexusTextTurns(value) }
     fun setNexusRoutes(value: Boolean) = viewModelScope.launch { settingsStore.setNexusRoutes(value) }
+
+    /** Un invito accettato: la chiave regalata diventa quella di OpenRouter, e si ricorda chi l'ha data. */
+    fun acceptInvite(invite: com.lucio.guzzobot.data.guide.NexusInvite.Invite) = viewModelScope.launch {
+        connectOpenRouter(invite.key)
+        settingsStore.setNexusInviteFrom(invite.from.ifBlank { "?" })
+        _openRouterLogin.value = OpenRouterLoginState.Connected
+    }
+
+    fun setNexusInviterName(value: String) = viewModelScope.launch { settingsStore.setNexusInviterName(value.trim()) }
+
+    /** La chiave da regalare negli inviti: tenuta a parte, nel deposito cifrato delle chiavi. */
+    fun inviteKey(): String = secretStore.apiKey(INVITE_KEY)
+
+    fun setInviteKey(key: String) = secretStore.setApiKey(INVITE_KEY, key.trim())
     fun setNexusWakeSensitivity(value: String) = viewModelScope.launch { settingsStore.setNexusWakeSensitivity(value) }
 
     fun setNexusSpeak(value: Boolean) = viewModelScope.launch { settingsStore.setNexusSpeak(value) }
@@ -2934,6 +2950,9 @@ class ChatViewModel(
 
     companion object {
         private const val OPENROUTER = "openrouter"
+
+        /** Dove si tiene la chiave da regalare negli inviti a NEXUS: non è un provider. */
+        private const val INVITE_KEY = "nexus_invite"
 
         /** Quanto aspettare che l'utente finisca l'accesso a OpenRouter nel browser. */
         private const val LOGIN_TIMEOUT = 10 * 60 * 1000L

@@ -7,6 +7,13 @@ chat moderna, ma **senza server intermedi**: parla direttamente con i provider d
 modelli che configuri tu. Nessun account, nessun backend da mantenere, le
 conversazioni e gli allegati restano sul telefono.
 
+## Novità della 7.8.6 (NEXUS 1.1) — invita un amico
+
+- **Invita un amico** (scheda di NEXUS, in GUZZOBOT e nell'app NEXUS): incolli una chiave OpenRouter fatta apposta per gli amici, con un limite di credito, e il tuo nome. NEXUS crea un messaggio con un link (e un QR) da mandare insieme all'APK di NEXUS. La chiave resta solo sul tuo telefono, nel deposito cifrato.
+- **Chi riceve** apre il link o inquadra il QR, oppure copia il messaggio e tocca «Ho un invito». NEXUS chiede «Accetti?», salva la chiave, sceglie il modello e scrive «Pronto: le domande le paga …».
+- **Credito finito**: quando OpenRouter risponde che il credito o il limite della chiave è esaurito, NEXUS non mostra più un errore generico. Dice «Il credito che ti ha regalato … è finito: chiedigli di ricaricarlo». Per ricaricare basta alzare il limite della chiave su OpenRouter: la chiave non cambia, quindi l'amico riprende subito senza fare niente.
+- Chi ha la chiave nell'invito può leggerla: per questo va usata una chiave a parte, con un limite, da revocare se finisce in giro.
+
 ## Novità della 7.8.5 — NEXUS anche come app a sé
 
 Dallo stesso codice ora escono due app:

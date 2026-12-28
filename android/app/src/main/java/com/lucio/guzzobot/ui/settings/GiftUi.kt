@@ -253,10 +253,10 @@ fun GiftReceivedDialog(
     )
 }
 
-private const val WHATSAPP = "com.whatsapp"
+internal const val WHATSAPP = "com.whatsapp"
 
 /** WhatsApp se c'è, altrimenti la scelta di sistema. */
-private fun shareTo(context: Context, text: String, packageName: String?) {
+internal fun shareTo(context: Context, text: String, packageName: String?) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)
@@ -272,7 +272,7 @@ private fun shareTo(context: Context, text: String, packageName: String?) {
     context.startActivity(Intent.createChooser(send, null))
 }
 
-private fun copy(context: Context, text: String) {
+internal fun copy(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("GUZZOBOT", text))
 }

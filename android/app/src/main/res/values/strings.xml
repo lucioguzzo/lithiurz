@@ -556,4 +556,23 @@
     <string name="nexus_log_share">Condividi</string>
     <string name="nexus_access_title">Il modello che guarda lo schermo</string>
     <string name="nexus_access_why">NEXUS usa un modello di intelligenza artificiale che vede le immagini, con la tua chiave: paghi tu il provider, di solito meno di un centesimo a domanda. Il modo più semplice è entrare con OpenRouter: un tocco e la chiave arriva da sola.</string>
+    <string name="nexus_credit_gift_over">Il credito che ti ha regalato %1$s è finito: chiedigli di ricaricarlo. Appena lo fa, NEXUS riparte da solo: ridimmi cosa fare.</string>
+    <string name="nexus_credit_gift_over_anon">Il credito che ti è stato regalato è finito: chiedi a chi ti ha invitato di ricaricarlo. Appena lo fa, NEXUS riparte da solo.</string>
+    <string name="nexus_credit_over">Il credito del provider è finito: ricaricalo (su OpenRouter: openrouter.ai, sezione Credits) e riprova.</string>
+    <string name="nexus_invite_title">Invita un amico</string>
+    <string name="nexus_invite_why">Manda NEXUS a un amico con una tua chiave OpenRouter già dentro: lui non configura e non paga niente. Per ricaricarlo basta alzare il limite della chiave su OpenRouter.</string>
+    <string name="nexus_invite_button">Crea un invito</string>
+    <string name="nexus_invite_key_why">Usa una chiave a parte, creata solo per gli amici, con un limite di credito (su openrouter.ai, sezione Keys): chi ha l\'invito può leggere la chiave. Se finisce in giro, la revochi senza toccare la tua. La chiave resta solo su questo telefono.</string>
+    <string name="nexus_invite_name">Il tuo nome (lo vede l\'amico)</string>
+    <string name="nexus_invite_key">Chiave OpenRouter da regalare (sk-or-…)</string>
+    <string name="nexus_invite_key_bad">Non sembra una chiave OpenRouter: deve cominciare con «sk-or-».</string>
+    <string name="nexus_invite_qr_hint">L\'amico può inquadrare il QR con la fotocamera, dopo aver installato NEXUS. Oppure mandagli il messaggio insieme al file di NEXUS.</string>
+    <string name="nexus_invite_have">Ho un invito</string>
+    <string name="nexus_invite_none">Negli appunti non c\'è un invito: copia tutto il messaggio che hai ricevuto e tocca di nuovo «Ho un invito».</string>
+    <string name="nexus_invite_received_title">Un invito a NEXUS</string>
+    <string name="nexus_invite_received">%1$s ti regala l\'uso di NEXUS: le domande le paga lui, con la sua chiave OpenRouter. Accetti?</string>
+    <string name="nexus_invite_received_anon">Qualcuno ti regala l\'uso di NEXUS: le domande le paga lui, con la sua chiave OpenRouter. Accetti?</string>
+    <string name="nexus_invite_accept">Accetta</string>
+    <string name="nexus_invite_active">Pronto: le domande le paga %1$s.</string>
+    <string name="nexus_invite_active_anon">Pronto: usi la chiave che ti hanno regalato.</string>
 </resources>

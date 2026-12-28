@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                 val viewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
                 val settings by viewModel.settings.collectAsStateWithLifecycle()
                 GuzzoBotTheme(mode = settings.themeMode) {
-                    com.lucio.guzzobot.ui.NexusNavHost(viewModel = viewModel)
+                    com.lucio.guzzobot.ui.NexusNavHost(viewModel = viewModel, incomingInvite = inviteText(intent))
                 }
             }
             return
@@ -155,6 +155,19 @@ class MainActivity : ComponentActivity() {
                     })
                 }
             }
+        }
+    }
+
+    /** Un invito a NEXUS: il link aperto, o il messaggio condiviso con NEXUS. */
+    private fun inviteText(intent: Intent?): String? =
+        (intent?.dataString ?: sharedText(intent))?.takeIf { com.lucio.guzzobot.data.guide.NexusInvite.contains(it) }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Con NEXUS già aperto, un invito arriva qui: si riparte per mostrarlo.
+        if (BuildConfig.NEXUS_ONLY && inviteText(intent) != null) {
+            setIntent(intent)
+            recreate()
         }
     }
 

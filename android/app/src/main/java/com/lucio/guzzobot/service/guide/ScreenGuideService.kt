@@ -1638,7 +1638,27 @@ class ScreenGuideService : Service() {
     }
 
     /** Il motivo di un errore detto come lo direbbe una persona, non come lo scrive Java. */
-    private fun failure(error: Throwable): String = when (error) {
+    private fun failure(error: Throwable): String = when {
+        // Credito finito (402) o limite della chiave raggiunto: si dice a chi chiedere di ricaricare.
+        error is com.lucio.guzzobot.data.remote.ApiException && creditGone(error) -> {
+            NexusLog.add("credito", "finito (${error.code})")
+            val from = settings.nexusInviteFrom.takeIf { it.isNotBlank() && it != "?" }
+            when {
+                from != null -> getString(R.string.nexus_credit_gift_over, from)
+                settings.nexusInviteFrom == "?" -> getString(R.string.nexus_credit_gift_over_anon)
+                else -> getString(R.string.nexus_credit_over)
+            }
+        }
+        else -> plainFailure(error)
+    }
+
+    private fun creditGone(error: com.lucio.guzzobot.data.remote.ApiException): Boolean {
+        val text = error.message.orEmpty().lowercase()
+        return error.code == 402 ||
+            (error.code == 403 && ("limit" in text || "credit" in text || "insufficient" in text))
+    }
+
+    private fun plainFailure(error: Throwable): String = when (error) {
         is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
             getString(R.string.nexus_offline)
         is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> getString(R.string.nexus_timeout)

@@ -444,6 +444,10 @@ data class AppSettings(
     val nexusTextTurns: Boolean = true,
     /** Le sequenze riuscite si ricordano e si rifanno da sole alla stessa richiesta. */
     val nexusRoutes: Boolean = true,
+    /** Chi ha regalato la chiave con un invito: quando il credito finisce, NEXUS dice a chi chiedere. */
+    val nexusInviteFrom: String = "",
+    /** Il nome con cui si firmano gli inviti che si mandano. */
+    val nexusInviterName: String = "",
     /** Quanto è facile svegliarlo: "low", "normal", "high". */
     val nexusWakeSensitivity: String = "normal",
 ) {
